@@ -297,7 +297,8 @@ main.v-home{container-type:size}
 .v-stats .kpi{padding:8px}
 .v-stats .kpi b{font-size:18px}
 .v-stats .kpi span{font-size:11px}
-.v-stats .kpi:has(.kinds){grid-column:1/-1}
+.v-stats .kpi:has(.kinds),.v-stats .kpi.wide{grid-column:1/-1}
+.v-stats .kpi.wide{display:flex;align-items:baseline;gap:10px}
 .v-stats .kinds{grid-template-columns:repeat(4,auto)!important;justify-content:space-between}
 .v-stats .card{padding:12px}
 .v-stats .bars .b{margin:3px 0} .v-stats .bars .b .track{height:24px}
