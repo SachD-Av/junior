@@ -630,19 +630,18 @@ function splitGD(s) {
   return (s.tSein ? bar('Temps au sein', s.tG, s.tD, dur) : '') + (s.tirs && s.tirG + s.tirD ? bar('Lait tiré', s.tirG, s.tirD, v => `${v} ml`) : '');
 }
 const kpi = (v, l) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`;
+/* Aujourd'hui / 24 h : 6 tuiles (2 lignes de 3, sans trou) ; sommeil et détail des couches sur toute la largeur */
 function block(title, s, perDay = 1, compact = false) {
   const r = v => perDay > 1 ? Math.round(v / perDay * 10) / 10 : v;
   return `${title ? `<h2>${title}</h2>` : ''}<div class="card${compact ? ' compact' : ''}">
     <div class="kpis">
-      ${kpi(r(s.meals), 'repas' + (perDay > 1 ? ' / jour' : ''))}
-      ${kpi(s.gap ? dur(s.gap) : '—', 'entre 2 repas (moy.)')}
-      ${kpi(r(s.seins), 'tétées' + (perDay > 1 ? ' / jour' : ''))}
-      ${kpi(s.avgSein ? dur(s.avgSein) : '—', 'durée moy. tétée')}
-      ${kpi(dur(s.tSein / perDay), 'au sein' + (perDay > 1 ? ' / jour' : ''))}
-      ${kpi(Math.round(s.ml / perDay) + ' ml', `biberons (${r(s.bibs)})` + (perDay > 1 ? ' / jour' : ''))}
-      ${s.tirs ? kpi(Math.round((s.tirG + s.tirD) / perDay) + ' ml', `tirés (${r(s.tirs)})` + (perDay > 1 ? ' / jour' : '') + ` · G ${Math.round(s.tirG / perDay)} / D ${Math.round(s.tirD / perDay)}`) : ''}
-      ${kpi(r(s.couches), 'couches' + (perDay > 1 ? ' / jour' : ''))}
-      ${s.naps ? kpi(dur(s.tSleep / perDay), `sommeil (${r(s.naps)} dodo${s.naps > 1 ? 's' : ''})` + (perDay > 1 ? ' / jour' : '')) : ''}
+      ${kpi(r(s.meals), 'repas')}
+      ${kpi(s.ml ? `${s.ml} ml` : '—', s.bibs ? `${s.bibs} biberon${s.bibs > 1 ? 's' : ''}` : 'biberon')}
+      ${kpi(s.tSein ? dur(s.tSein) : '—', 'au sein')}
+      ${kpi(s.gap ? dur(s.gap) : '—', 'entre 2 repas')}
+      ${kpi(s.tirs ? `${s.tirG + s.tirD} ml` : '—', 'tiré')}
+      ${kpi(r(s.couches), 'couches')}
+      ${s.naps ? `<div class="kpi wide"><b>${dur(s.tSleep)}</b><span>sommeil · ${s.naps} dodo${s.naps > 1 ? 's' : ''}</span></div>` : ''}
       <div class="kpi"><span>Détail des couches</span><div class="kinds">${Object.entries(COUCHE).map(([k, c]) => `<span>${c.l} <b>${r(s.byKind[k])}</b></span>`).join('')}</div></div>
     </div>
     ${splitGD(s)}
