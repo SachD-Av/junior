@@ -607,7 +607,7 @@ function summarize(evs, from = -Infinity, to = Infinity) {
   const couches = evs.filter(e => e.type === 'couche');
   const zz = evs.filter(e => e.type === 'sommeil');
   return {
-    seins: seinRepas.length, bibs: bibs.length, meals: meals.length, tG, tD, tSein: tG + tD,
+    seins: seinRepas.length, bibs: meals.filter(c => c.bibs.length).length, meals: meals.length,   // biberons : un par repas (2 biberons dans le même repas = 1) tG, tD, tSein: tG + tD,
     ml: bibs.reduce((m, e) => m + (+e.ml || 0), 0),
     naps: zz.length, tSleep: zz.reduce((m, e) => m + sleepMs(e, from, to), 0),
     tirs: tirs.length, tirG: tirs.reduce((m, e) => m + (e.mlG || 0), 0), tirD: tirs.reduce((m, e) => m + (e.mlD || 0), 0),
