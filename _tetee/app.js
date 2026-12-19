@@ -191,15 +191,18 @@ const isMeal = e => e.type === 'biberon' || (e.type === 'sein' && e.end);
 /* Nouveau record de biberon (plus de 10 % au-dessus du plus gros noté) : petite animation */
 function bibRecord(e) {
   if (e.type !== 'biberon' || events.has(e.id) || !(+e.ml > 0)) return 0;
-  const max = list().filter(x => x.type === 'biberon').reduce((m, x) => Math.max(m, +x.ml || 0), 0);
-  return max > 0 && +e.ml > max * 1.1 ? +e.ml : 0;   // record d'au moins 10 % (sinon trop souvent)
+  // record sur le total des biberons d'un même repas (2 biberons rapprochés = 1 repas)
+  const tot = c => c.bibs.reduce((m, x) => m + (+x.ml || 0), 0);
+  const max = repasList(list()).reduce((m, c) => Math.max(m, tot(c)), 0);
+  const c = repasList([...list(), e]).find(c => c.bibs.some(x => x.id === e.id)), now_ = c ? tot(c) : +e.ml;
+  return max > 0 && now_ > max * 1.1 ? now_ : 0;   // record d'au moins 10 % (sinon trop souvent)
 }
 function celebrate(ml) {
   document.querySelector('.fete')?.remove();
   const d = document.createElement('div'); d.className = 'fete'; d.setAttribute('aria-live', 'polite');
   const bits = ['🍼', '✨', '⭐', '💛', '✨', '🍼', '⭐', '✨', '💛', '⭐', '✨', '🍼'];
   d.innerHTML = bits.map((b, i) => `<i style="--x:${Math.round((i / (bits.length - 1) - .5) * 280 + (Math.random() * 30 - 15))}px;--r:${Math.round(Math.random() * 80 - 40)}deg;--d:${(i % 4) * 70}ms">${b}</i>`).join('')
-    + `<b>Record ! <span>${ml} ml</span><small>le plus gros biberon</small></b>`;
+    + `<b>Record ! <span>${ml} ml</span><small>le plus gros repas au biberon</small></b>`;
   document.body.append(d);
   navigator.vibrate?.([30, 60, 30]);
   setTimeout(() => d.remove(), 2600);
