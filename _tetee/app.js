@@ -904,7 +904,7 @@ function tick() {
     else if (k === 'sinceCouche') { const c = list().find(x => x.type === 'couche'); if (c) el.textContent = dur(t - c.start) }
     else if (k === 'sinceBib') { const c = list().find(x => x.type === 'biberon');
       if (c) { const d = t - c.start; el.textContent = dur(d);
-        el.classList.toggle('warn', d >= 90 * 6e4 && d < 120 * 6e4); el.classList.toggle('late', d >= 120 * 6e4) } }   // orange dès 1h30, rouge dès 2h
+        el.classList.toggle('warn', d >= 90 * 6e4) } }   // orange dès 1h30
     else if (!e) return;
     else if (k === 'startHm') el.textContent = hm(e.start);
     else if (k === 'total') el.textContent = clock(sideMs(e, null, t));
