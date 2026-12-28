@@ -886,6 +886,10 @@ function dialog(html, onClose, setup) {
   const d = $('#dlg'), old = $('#dlgForm'), f = old.cloneNode(false);
   old.replaceWith(f);
   f.innerHTML = html;
+  // touche Entrée = « Enregistrer » : le navigateur active le premier bouton du formulaire, qui serait sinon « Annuler » ou « Supprimer »
+  if (f.querySelector('menu [value="ok"]')) f.insertAdjacentHTML('afterbegin', '<button value="ok" tabindex="-1" aria-hidden="true" style="display:none"></button>');
+  // clavier du téléphone : touche « OK » au lieu de « Suivant » (qui passait au champ d'après sans enregistrer)
+  f.querySelectorAll('input[type="number"], input[type="text"], input:not([type])').forEach(i => { i.enterKeyHint = 'done' });
   setup?.(f);
   f.onsubmit = ev => { const v = ev.submitter?.value; if (v && v !== 'cancel') onClose(v, f) };
   d.showModal();
