@@ -958,11 +958,11 @@ function lastMilk() {
   const b = list().filter(e => e.type === 'biberon').reduce((m, e) => !m || e.start > m.start ? e : m, null);
   return b ? (b.milk === 'maternel' ? 'maternel' : 'artificiel') : S.milk;
 }
-/** 3 quantités proposées : la moyenne des 5 derniers biberons (au 5 ml près), un peu moins, un peu plus. */
+/** 3 quantités proposées : la moyenne des 5 derniers biberons (au 5 ml près), 15 ml de moins, 15 ml de plus. */
 function quickMl() {
   const b = list().filter(e => e.type === 'biberon' && e.ml > 0).slice(0, 5); if (!b.length) return [];
-  const m = Math.max(5, Math.round(b.reduce((t, e) => t + e.ml, 0) / b.length / 5) * 5), st = m < 30 ? 5 : m < 100 ? 10 : 20;
-  return [m - st, m, m + st].filter(v => v > 0);
+  const m = Math.max(5, Math.round(b.reduce((t, e) => t + e.ml, 0) / b.length / 5) * 5);
+  return [m - 15, m, m + 15].filter(v => v > 0);
 }
 function bibDialog() {
   let ml = 0; const milk = lastMilk(), quick = quickMl();
