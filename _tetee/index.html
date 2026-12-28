@@ -120,7 +120,7 @@ dialog h3{font-size:20px}
 dialog label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--muted)}
 dialog menu{display:flex;gap:10px;margin-top:4px}
 dialog menu .btn{min-height:52px;font-size:16px;padding:10px 16px;flex:1}
-.mlv{display:flex!important;flex-direction:row!important;align-items:baseline;justify-content:center;gap:4px}
+.mlv{display:grid!important;grid-template-columns:1fr auto 1fr;align-items:baseline;gap:6px!important} .mlv input{grid-column:2} .mlv span{grid-column:3}   /* le chiffre est centré, « ml » à côté */
 .mlv input{width:140px;font-size:44px;font-weight:700;text-align:center;padding:4px 0;background:none;border:0;border-bottom:2px solid var(--line);border-radius:0;font-variant-numeric:tabular-nums;-moz-appearance:textfield}
 .mlv input::-webkit-inner-spin-button,.mlv input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 #mlr{width:100%;padding:0;height:36px;background:none;border:0;accent-color:var(--accent)}
@@ -190,7 +190,7 @@ a.btn{text-decoration:none;color:inherit}
 .tl-k .tl-z{background:var(--tl-z);opacity:.5}
 .growth{width:100%;height:auto;margin-top:10px}
 .growth .ax{font-size:10px;fill:var(--muted)}
-.pump{display:grid;grid-template-columns:44px 1fr;align-items:center;gap:8px}
+.pump{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;gap:8px}
 .pump .tag{height:44px;border-radius:12px;display:grid;place-items:center;font-size:20px;color:#fff}
 .pump .tag.G{background:var(--g)} .pump .tag.D{background:var(--d)}
 .rng{width:100%;padding:0;height:32px;background:none;border:0;accent-color:var(--accent)}
