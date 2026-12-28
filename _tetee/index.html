@@ -289,7 +289,7 @@ main.v-home{container-type:size}
   nav button{padding:6px 0 8px}
 }
 /* stats en onglets */
-.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:2px 0 10px;background:var(--soft);padding:4px;border-radius:14px;flex:none}
+.tabs{display:grid;grid-template-columns:auto auto auto auto auto;gap:4px;margin:2px 0 10px;background:var(--soft);padding:4px;border-radius:14px;flex:none}
 .tabs button{padding:9px 2px;border-radius:10px;font-size:13px;color:var(--muted)}
 .tabs button.on{background:var(--card);color:var(--fg);font-weight:700;box-shadow:var(--sh)}
 .stats-pane{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px}
@@ -416,6 +416,14 @@ nav button.on{color:var(--fg)}
 .tl-w .tl-k.open{display:flex!important;position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:5;margin:0;padding:10px 12px;
   background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 6px 20px rgba(0,0,0,.18)}
 .tl{cursor:pointer}
+/* stats : frises des jours passés */
+.fr{display:grid;grid-template-columns:52px 1fr;gap:8px;align-items:center;font-size:12px;font-variant-numeric:tabular-nums}
+.fr+.fr{margin-top:6px}
+.fr .tl{height:30px;margin:0} .fr .tl .tl-s{top:4px;height:12px} .fr .tl .tl-b{top:5px;width:10px;height:10px;margin-left:-5px} .fr .tl .tl-t{top:5px;width:9px;height:9px}
+.fr .tl .tl-c{top:21px;width:7px;height:7px} .fr .tl .tl-c.explosion{top:19px;width:10px;height:10px}
+.fr .tl-h{display:block;position:relative;height:14px;margin:0} .fr .tl-h span{position:absolute;transform:translateX(-50%)}
+.fr .tl-h span:nth-child(1){left:0;transform:none} .fr .tl-h span:nth-child(2){left:25%} .fr .tl-h span:nth-child(3){left:50%} .fr .tl-h span:nth-child(4){left:75%} .fr .tl-h span:nth-child(5){right:0;transform:none}
+.frs .tl-k{position:sticky;bottom:0;z-index:2;margin-top:10px;padding:10px 12px;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--sh)}
 /* record de biberon : petite fête (2,5 s, ne bloque rien) */
 .fete{position:fixed;inset:0;z-index:20;pointer-events:none;display:grid;place-items:center;overflow:hidden}
 .fete i{position:absolute;left:50%;bottom:-40px;font-size:30px;font-style:normal;opacity:0;animation:fete-up 1.9s cubic-bezier(.2,.7,.3,1) var(--d) forwards}

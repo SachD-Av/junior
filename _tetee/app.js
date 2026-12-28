@@ -133,7 +133,7 @@ function cleanSettings() {
   one('remind', isB, false); one('remindEvery', v => Number.isInteger(v) && v >= 30 && v <= 720, 180); one('remindNight', isB, true);
   one('remindSnooze', v => v === null || isN(v), null); one('remindU', isN, 0); one('remindNotified', v => v === null || typeof v === 'string', null);
   one('ntfy', isB, false); one('ntfyTopic', v => v === null || /^tetee-[0-9a-f]{24}$/.test(v), null);
-  one('statTab', inL(['today', '24h', 'week', 'growth']), 'today'); one('syncedAt', isN, 0);
+  one('statTab', inL(['today', '24h', 'week', 'frises', 'growth']), 'today'); one('syncedAt', isN, 0);
   one('syncedFam', v => v === null || v === undefined || FAM_RE.test(v), null);
   one('force', v => v === null || v === undefined || (v && isB(v.night) && isN(v.until)), null);
   S.prot = Object.fromEntries(['start', 'switch', 'stop', 'cancel', 'quick'].map(k => [k, S.prot?.[k] !== false]));
@@ -502,21 +502,44 @@ function homeHTML() {
 
 /* Frise de la journée (minuit → minuit) : tétées par sein, biberons, couches, et l'heure actuelle */
 let legendOpen = false;   // légende de la frise : affichée seulement après un tap sur la frise
-function timeline(L) {
-  const t0 = dayStart(now()), pct = t => Math.max(0, Math.min(100, (t - t0) / 864e5 * 100)).toFixed(2), T = now();
+/** Marques de la frise pour le jour qui commence à t0 (de t0 à t1, le lendemain à minuit). */
+function tlMarks(L, t0, t1) {
+  const pct = t => Math.max(0, Math.min(100, (t - t0) / (t1 - t0) * 100)).toFixed(2), T = now();
   let marks = '';
   for (const e of L) {
+    if (e.start >= t1) continue;
     if (e.start < t0 - 18 * 36e5) break;          // liste triée du plus récent au plus ancien (un dodo peut commencer la veille)
     if (e.type === 'sommeil') { const a = Math.max(e.start, t0), b = e.end ?? T; if (b > t0) marks = `<i class="tl-z" style="left:${pct(a)}%;width:${(pct(b) - pct(a)).toFixed(2)}%"></i>` + marks; continue }
     if (e.start < t0 - 3 * 36e5) continue;
     if (e.type === 'sein') for (const g of e.segs) {
-      const a = Math.max(g.a, t0), b = g.b ?? T; if (b <= t0) continue;
+      const a = Math.max(g.a, t0), b = g.b ?? T; if (b <= t0 || a >= t1) continue;
       marks += `<i class="tl-s ${g.s}" style="left:${pct(a)}%;width:max(3px,${(pct(b) - pct(a)).toFixed(2)}%)"></i>`;
-    } else if (e.start >= t0) marks += `<i class="tl-${{ biberon: 'b', tirage: 't' }[e.type] || 'c'}${e.type === 'couche' ? ' ' + coucheKind(e) : ''}${e.type === 'biberon' ? (e.milk === 'maternel' ? ' m' : ' a') : ''}" style="left:${pct(e.start)}%"></i>`;
+    } else if (e.start >= t0 && ['biberon', 'tirage', 'couche'].includes(e.type)) marks += `<i class="tl-${{ biberon: 'b', tirage: 't' }[e.type] || 'c'}${e.type === 'couche' ? ' ' + coucheKind(e) : ''}${e.type === 'biberon' ? (e.milk === 'maternel' ? ' m' : ' a') : ''}" style="left:${pct(e.start)}%"></i>`;
   }
-  return `<div class="tl-w"><div class="tl" data-act="legend" role="button" aria-label="Afficher la légende">${marks}<i class="tl-now" style="left:${pct(T)}%"></i></div>
+  return marks + (T >= t0 && T < t1 ? `<i class="tl-now" style="left:${pct(T)}%"></i>` : '');
+}
+const nextDay = t0 => { const d = new Date(t0); d.setDate(d.getDate() + 1); return d.getTime() };   // jour réel, même au changement d'heure
+const TL_KEY = `<span><i class="tl-s G"></i>Gauche</span><span><i class="tl-s D"></i>Droit</span><span><i class="tl-b m"></i>Bib. maternel</span><span><i class="tl-b a"></i>Bib. artificiel</span><span><i class="tl-t"></i>Tirage</span><span><i class="tl-z"></i>Sommeil</span><span><i class="tl-c"></i>Couche</span>`;
+function timeline(L) {
+  const t0 = dayStart(now());
+  return `<div class="tl-w"><div class="tl" data-act="legend" role="button" aria-label="Afficher la légende">${tlMarks(L, t0, nextDay(t0))}</div>
     <div class="tl-h"><span>0 h</span><span>6 h</span><span>12 h</span><span>18 h</span><span>24 h</span></div>
-    <div class="tl-k${legendOpen ? ' open' : ''}" data-act="legend"><span><i class="tl-s G"></i>Gauche</span><span><i class="tl-s D"></i>Droit</span><span><i class="tl-b m"></i>Bib. maternel</span><span><i class="tl-b a"></i>Bib. artificiel</span><span><i class="tl-t"></i>Tirage</span><span><i class="tl-z"></i>Sommeil</span><span><i class="tl-c"></i>Couche</span></div></div>`;
+    <div class="tl-k${legendOpen ? ' open' : ''}" data-act="legend">${TL_KEY}</div></div>`;
+}
+/* Stats → Frises : une frise par jour, les unes sous les autres, pour voir le rythme d'un coup d'œil */
+let friseDays = 14;
+function renderKeep() { const y = $('.stats-pane')?.scrollTop || 0; render(); const p = $('.stats-pane'); if (p) p.scrollTop = y }   // sans revenir en haut de la liste
+function frisesHTML(L) {
+  const first = L.length ? dayStart(L.at(-1).start) : dayStart(now()), rows = [];
+  let t0 = dayStart(now()), t1 = nextDay(t0);
+  for (let i = 0; i < friseDays && t0 >= first; i++) {
+    rows.push(`<div class="fr"><span>${new Date(t0).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric' })}</span><div class="tl" data-act="legend">${tlMarks(L.filter(e => e.start < t1 && e.start >= t0 - 864e5), t0, t1)}</div></div>`);
+    t1 = t0; const d = new Date(t0); d.setDate(d.getDate() - 1); t0 = d.getTime();
+  }
+  const more = t0 >= first;
+  return `<div class="card frs"><div class="fr"><span></span><div class="tl-h"><span>0 h</span><span>6 h</span><span>12 h</span><span>18 h</span><span>24 h</span></div></div>
+    ${rows.join('')}${legendOpen ? `<div class="tl-k" data-act="legend">${TL_KEY}</div>` : ''}</div>
+    ${more ? '<button class="link" data-act="morefrises">Jours plus anciens</button>' : ''}`;
 }
 
 const fmtN = n => String(n).replace('.', ',');
@@ -681,12 +704,13 @@ function statsHTML() {
   const dayAt = i => { const d = new Date(t0); d.setDate(d.getDate() - i); return d.getTime() };   // jours réels, même au changement d'heure
   for (let i = 0; i < 7; i++) { const a = dayAt(i), b = dayAt(i - 1); days.push({ a, s: summarize(L.filter(e => e.start >= a && e.start < b), a, b) }) }
   const week = summarize(L.filter(e => e.start >= dayAt(6)), dayAt(6), t);
-  const tabs = [['today', "Aujourd'hui"], ['24h', '24 h'], ['week', '7 jours'], ['growth', 'Croissance']];
+  const tabs = [['today', "Aujourd'hui"], ['24h', '24 h'], ['week', '7 jours'], ['frises', 'Frises'], ['growth', 'Croissance']];
   const tab = tabs.some(x => x[0] === S.statTab) ? S.statTab : 'today';
   const head = `<div class="tabs">${tabs.map(([k, l]) => `<button class="${k === tab ? 'on' : ''}" data-act="stattab" data-tab="${k}">${l}</button>`).join('')}</div>`;
   const pane = tab === 'today' ? block(null, days[0].s)
     : tab === '24h' ? block(null, summarize(L.filter(e => e.start >= t - 864e5), t - 864e5, t))
     : tab === 'growth' ? growthHTML(L, true)
+    : tab === 'frises' ? frisesHTML(L)
     : weekHTML(week, days);
   return head + `<div class="stats-pane">${pane}</div>`;
 }
@@ -1049,7 +1073,7 @@ document.addEventListener('click', ev => {
   else if (a === 'tirage') tirageDialog();
   else if (a === 'sleep') sleepToggle();
   else if (a === 'vitd') vitdTap();
-  else if (a === 'legend') { legendOpen = !legendOpen; render() }
+  else if (a === 'legend') { legendOpen = !legendOpen; renderKeep() }
   else if (a === 'pickmeal') {
     const es = b.dataset.ids.split(',').map(id => events.get(id)).filter(Boolean);
     dialog(`<h3>${ic('pencil')} Modifier</h3>${es.map(e => `<button class="btn row-btn" value="${e.id}">${ic(e.type === 'sein' ? 'feed' : 'bottle')}${hm(e.start)} · ${describe(e).t}</button>`).join('')}
@@ -1065,6 +1089,7 @@ document.addEventListener('click', ev => {
   else if (a === 'invite') invite();
   else if (a === 'drivescript') driveScript(b.dataset.mode);
   else if (a === 'snooze') snooze(30);
+  else if (a === 'morefrises') { friseDays += 14; renderKeep() }
   else if (a === 'stattab') { S.statTab = b.dataset.tab; saveSettings(); render(true) }
   else if (a === 'copytopic') ensureTopic().then(t => navigator.clipboard.writeText(t)).then(() => toast('Nom du canal copié')).catch(() => prompt('Nom du canal :', S.ntfyTopic));
   else if (a === 'resync') { cloud?.unsub?.(); cloud = null; S.syncedFam = null; S.syncedAt = 0; saveSettings(); connectCloud(); toast('Resynchronisation complète en cours…') }
