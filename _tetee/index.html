@@ -139,6 +139,7 @@ a.btn{text-decoration:none;color:inherit}
 .mini-tiles{gap:12px}
 .tile b.warn{color:#D9822B} .tile b.late{color:var(--danger)}
 :root[data-theme="night"] .tile b.warn{color:#F0A04B} :root[data-theme="night"] .tile b.late{color:#FF6B55}
+.grid3.two{grid-template-columns:1fr 1fr!important} .adds .btn:last-child:nth-child(odd){grid-column:1/-1}
 .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .grid3.mini-tiles .tile{padding:10px;min-width:0} .grid3 .tile .lbl{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .grid3 .tile b{font-size:20px;white-space:nowrap}
@@ -289,15 +290,17 @@ main.v-home{container-type:size}
   nav button{padding:6px 0 8px}
 }
 /* stats en onglets */
-.tabs{display:grid;grid-template-columns:auto auto auto auto auto;gap:4px;margin:2px 0 10px;background:var(--soft);padding:4px;border-radius:14px;flex:none}
+.tabs{display:grid;grid-auto-flow:column;grid-auto-columns:auto;gap:4px;margin:2px 0 10px;background:var(--soft);padding:4px;border-radius:14px;flex:none}
 .tabs button{padding:9px 2px;border-radius:10px;font-size:13px;color:var(--muted)}
 .tabs button.on{background:var(--card);color:var(--fg);font-weight:700;box-shadow:var(--sh)}
 .stats-pane{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px}
 .v-stats .kpis{grid-template-columns:repeat(3,1fr);gap:6px}
+.v-stats .kpis.n5{grid-template-columns:repeat(6,1fr)} .v-stats .kpis.n5 .kpi{grid-column:span 2} .v-stats .kpis.n5 .kpi:nth-child(4),.v-stats .kpis.n5 .kpi:nth-child(5){grid-column:span 3}
+.v-stats .kpis.n4{grid-template-columns:1fr 1fr}
 .v-stats .kpi{padding:8px}
 .v-stats .kpi b{font-size:18px}
 .v-stats .kpi span{font-size:11px}
-.v-stats .kpi:has(.kinds),.v-stats .kpi.wide{grid-column:1/-1}
+.v-stats .kpis .kpi:has(.kinds),.v-stats .kpis .kpi.wide{grid-column:1/-1!important}
 .v-stats .kpi.wide{display:flex;align-items:baseline;gap:10px}
 .v-stats .kinds{grid-template-columns:repeat(4,auto)!important;justify-content:space-between}
 .v-stats .card{padding:12px}

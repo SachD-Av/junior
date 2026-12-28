@@ -94,6 +94,11 @@ const S = Object.assign({ theme: 'auto', onehand: true, name: '', fb: null, fam:
   prot: { start: true, switch: true, stop: true, cancel: true, quick: true } }, LS.get('tt_settings', {}));
 if (!S.themeV2) { S.theme = 'auto'; S.themeV2 = 1; if (!OLD_HOST) LS.set('tt_settings', S) } // l'ancien bouton 🌙 désactivait l'auto pour toujours
 S.prot = Object.assign({ start: true, switch: true, stop: true, cancel: true, quick: true }, S.prot);
+/* Ce que la famille utilise (Réglages) : un élément décoché est masqué partout sur ce téléphone, ses données sont gardées */
+const USES = { couche: 'Couches', tirage: 'Tirage', sommeil: 'Dodo', vitd: 'Vitamine D', mesure: 'Croissance (poids, taille)' };
+// sans choix explicite : dodo et croissance n'apparaissent que si on en a déjà noté
+const on = type => typeof S.hide?.[type] === 'boolean' ? !S.hide[type]
+  : !['sommeil', 'mesure'].includes(type) || [...events.values()].some(e => e.type === type && !e.del);
 const saveSettings = () => { if (!OLD_HOST) LS.set('tt_settings', S) };   // rien n'est plus écrit à l'ancienne adresse
 /* Toute donnée venant de l'extérieur (synchro, import, stockage) est revalidée :
    types stricts, longueurs bornées, id alphanumérique. Rien d'autre n'atteint le HTML. */
@@ -136,6 +141,7 @@ function cleanSettings() {
   one('statTab', inL(['today', '24h', 'week', 'frises', 'growth']), 'today'); one('syncedAt', isN, 0);
   one('syncedFam', v => v === null || v === undefined || FAM_RE.test(v), null);
   one('force', v => v === null || v === undefined || (v && isB(v.night) && isN(v.until)), null);
+  S.hide = Object.fromEntries(Object.keys(USES).filter(k => typeof S.hide?.[k] === 'boolean').map(k => [k, S.hide[k]]));
   S.prot = Object.fromEntries(['start', 'switch', 'stop', 'cancel', 'quick'].map(k => [k, S.prot?.[k] !== false]));
   // configuration Firebase : mêmes contrôles qu'à l'invitation (sinon on repasse en local)
   const c = S.fb && parseCfg(JSON.stringify(S.fb));
@@ -150,6 +156,7 @@ saveLocal();                                         // stockage réécrit avec 
 let view = 'home', cloud = null;
 
 const list = () => [...events.values()].filter(e => !e.del).sort((a, b) => b.start - a.start);
+const seen = () => { const off = Object.keys(USES).filter(k => !on(k)); return list().filter(e => !off.includes(e.type)) };   // ce qui s'affiche (sans les éléments décochés)
 const active = () => list().find(e => e.type === 'sein' && !e.end);
 const sleeping = () => list().find(e => e.type === 'sommeil' && e.end == null);
 const sleepMs = (e, a = -Infinity, b = Infinity, t = now()) => Math.max(0, Math.min(e.end ?? t, b) - Math.max(e.start, a));
@@ -350,7 +357,8 @@ function adjustDialog() {
 }
 function forgotDialog() {
   dialog(`<h3>${ic('plus')} Ajouter un oubli</h3>
-    <button class="btn row-btn" value="sein">${ic('feed')}Tétée</button><button class="btn row-btn" value="biberon">${ic('bottle')}Biberon</button><button class="btn row-btn" value="couche">${ic('diaper')}Couche</button><button class="btn row-btn" value="tirage">${ic('pump')}Tirage</button><button class="btn row-btn" value="sommeil">${ic('moon2')}Sommeil</button><button class="btn row-btn" value="mesure">${ic('scale')}Mesure (poids, taille)</button><button class="btn row-btn" value="vitd">${ic('pill')}Vitamine D</button>
+    <button class="btn row-btn" value="sein">${ic('feed')}Tétée</button><button class="btn row-btn" value="biberon">${ic('bottle')}Biberon</button>${[['couche', 'diaper', 'Couche'], ['tirage', 'pump', 'Tirage'], ['sommeil', 'moon2', 'Sommeil'], ['mesure', 'scale', 'Mesure (poids, taille)'], ['vitd', 'pill', 'Vitamine D']]
+      .filter(x => on(x[0])).map(([k, i, l]) => `<button class="btn row-btn" value="${k}">${ic(i)}${l}</button>`).join('')}
     <menu><button class="btn" value="cancel">Annuler</button></menu>`, v => setTimeout(() => newEntry(v)));
 }
 function lastMesure() { const m = list().find(e => e.type === 'mesure'); return m ? { poids: m.poids, taille: m.taille, tete: m.tete } : {} }
@@ -458,8 +466,8 @@ function homeHTML() {
       <button class="link${armCls('cancel')}" data-act="cancel">Annuler la tétée</button>
     </section>`;
   }
-  const L = list(), rp = repasList(L).at(-1), meal = rp?.first, lastSein = L.find(x => x.type === 'sein' && x.end);
-  const lastSide = lastSein?.segs.at(-1)?.s, lastCouche = L.find(x => x.type === 'couche'), lastBib = L.find(x => x.type === 'biberon'), zz = sleeping();
+  const L = seen(), rp = repasList(L).at(-1), meal = rp?.first, lastSein = L.find(x => x.type === 'sein' && x.end);
+  const lastSide = lastSein?.segs.at(-1)?.s, lastCouche = L.find(x => x.type === 'couche'), lastBib = L.find(x => x.type === 'biberon'), zz = on('sommeil') && sleeping();
   const t0 = dayStart(now()), today = summarize(L.filter(x => x.start >= t0));
   let sub = '—';
   if (rp) {   // sous le grand chiffre : juste les heures du repas (le détail est dans les petites cases)
@@ -473,15 +481,15 @@ function homeHTML() {
       ${S.remind && meal ? `<div class="next" data-t="next"></div>` : ''}
     </button>
     ${S.remind && meal && nextMeal() && nextMeal().at - now() < 30 * 6e4 ? `<button class="link" data-act="snooze">Repousser le rappel de 30 min</button>` : ''}
-    <div class="grid3 mini-tiles">
+    <div class="grid3 mini-tiles${on('couche') ? '' : ' two'}">
       <div class="card tile"><span class="lbl">Dernier sein</span><b>${lastSein && lastSide ? SIDE[lastSide] : '—'}</b>${lastSein ? `<small class="tv">${dur(sideMs(lastSein))}</small>` : ''}</div>
       <div class="card tile"><span class="lbl">Biberon il y a</span><b data-t="sinceBib">${lastBib ? '' : '—'}</b>${lastBib ? `<small class="tv">${lastBib.ml} ml</small>` : ''}</div>
-      <div class="card tile"><span class="lbl">Couche il y a</span><b data-t="sinceCouche">${lastCouche ? '' : '—'}</b>${lastCouche ? `<small class="tv ck-tv">${ic(COUCHE[coucheKind(lastCouche)].ic)}${COUCHE[coucheKind(lastCouche)].l.toLowerCase()}</small>` : ''}</div>
+      ${on('couche') ? `<div class="card tile"><span class="lbl">Couche il y a</span><b data-t="sinceCouche">${lastCouche ? '' : '—'}</b>${lastCouche ? `<small class="tv ck-tv">${ic(COUCHE[coucheKind(lastCouche)].ic)}${COUCHE[coucheKind(lastCouche)].l.toLowerCase()}</small>` : ''}</div>` : ''}
     </div>
     ${vitdHTML()}
     <div class="card today">
       <div class="today-h"><span class="lbl">Aujourd'hui</span>
-        <span><b>${today.seins}</b> tétée${today.seins > 1 ? 's' : ''} · <b>${today.bibs}</b> bib. ${today.ml ? `(${today.ml} ml)` : ''} · <b>${today.couches}</b> couche${today.couches > 1 ? 's' : ''}${today.tirs ? ` · <b>${today.tirG + today.tirD}</b> ml tirés` : ''}${today.tSleep ? ` · <b>${dur(today.tSleep)}</b> de sommeil` : ''}</span></div>
+        <span><b>${today.seins}</b> tétée${today.seins > 1 ? 's' : ''} · <b>${today.bibs}</b> bib. ${today.ml ? `(${today.ml} ml)` : ''}${on('couche') ? ` · <b>${today.couches}</b> couche${today.couches > 1 ? 's' : ''}` : ''}${today.tirs ? ` · <b>${today.tirG + today.tirD}</b> ml tirés` : ''}${today.tSleep ? ` · <b>${dur(today.tSleep)}</b> de sommeil` : ''}</span></div>
       ${timeline(L)}
     </div>
     <div class="spacer"></div>
@@ -490,11 +498,11 @@ function homeHTML() {
       ${['G', 'D'].map(s => `<button class="btn side ${s}${armCls('start' + s)}" data-act="side" data-s="${s}">${s}<small>${SIDE[s]}</small>
         ${lastSide === s ? '<span class="badge">dernier</span>' : ''}</button>`).join('')}
     </div>
-    <div class="grid4">
+    <div class="grid4" style="grid-template-columns:repeat(${1 + ['couche', 'tirage', 'sommeil'].filter(on).length},1fr)">
       <button class="btn" data-act="bib">${ic('bottle')}<span>Biberon</span></button>
-      <button class="btn" data-act="couche">${ic('diaper')}<span>Couche</span></button>
-      <button class="btn" data-act="tirage">${ic('pump')}<span>Tirage</span></button>
-      <button class="btn${zz ? ' sleeping' : ''}" data-act="sleep">${ic('moon2')}<span>${zz ? 'Réveil' : 'Dodo'}</span></button>
+      ${on('couche') ? `<button class="btn" data-act="couche">${ic('diaper')}<span>Couche</span></button>` : ''}
+      ${on('tirage') ? `<button class="btn" data-act="tirage">${ic('pump')}<span>Tirage</span></button>` : ''}
+      ${on('sommeil') ? `<button class="btn${zz ? ' sleeping' : ''}" data-act="sleep">${ic('moon2')}<span>${zz ? 'Réveil' : 'Dodo'}</span></button>` : ''}
     </div>
     <button class="link" data-act="forgot">Ajouter un oubli</button>
   </section>`;
@@ -519,12 +527,12 @@ function tlMarks(L, t0, t1) {
   return marks + (T >= t0 && T < t1 ? `<i class="tl-now" style="left:${pct(T)}%"></i>` : '');
 }
 const nextDay = t0 => { const d = new Date(t0); d.setDate(d.getDate() + 1); return d.getTime() };   // jour réel, même au changement d'heure
-const TL_KEY = `<span><i class="tl-s G"></i>Gauche</span><span><i class="tl-s D"></i>Droit</span><span><i class="tl-b m"></i>Bib. maternel</span><span><i class="tl-b a"></i>Bib. artificiel</span><span><i class="tl-t"></i>Tirage</span><span><i class="tl-z"></i>Sommeil</span><span><i class="tl-c"></i>Couche</span>`;
+const tlKey = () => `<span><i class="tl-s G"></i>Gauche</span><span><i class="tl-s D"></i>Droit</span><span><i class="tl-b m"></i>Bib. maternel</span><span><i class="tl-b a"></i>Bib. artificiel</span>${on('tirage') ? '<span><i class="tl-t"></i>Tirage</span>' : ''}${on('sommeil') ? '<span><i class="tl-z"></i>Sommeil</span>' : ''}${on('couche') ? '<span><i class="tl-c"></i>Couche</span>' : ''}`;
 function timeline(L) {
   const t0 = dayStart(now());
   return `<div class="tl-w"><div class="tl" data-act="legend" role="button" aria-label="Afficher la légende">${tlMarks(L, t0, nextDay(t0))}</div>
     <div class="tl-h"><span>0 h</span><span>6 h</span><span>12 h</span><span>18 h</span><span>24 h</span></div>
-    <div class="tl-k${legendOpen ? ' open' : ''}" data-act="legend">${TL_KEY}</div></div>`;
+    <div class="tl-k${legendOpen ? ' open' : ''}" data-act="legend">${tlKey()}</div></div>`;
 }
 /* Stats → Frises : une frise par jour, les unes sous les autres, pour voir le rythme d'un coup d'œil */
 let friseDays = 14;
@@ -538,7 +546,7 @@ function frisesHTML(L) {
   }
   const more = t0 >= first;
   return `<div class="card frs"><div class="fr"><span></span><div class="tl-h"><span>0 h</span><span>6 h</span><span>12 h</span><span>18 h</span><span>24 h</span></div></div>
-    ${rows.join('')}${legendOpen ? `<div class="tl-k" data-act="legend">${TL_KEY}</div>` : ''}</div>
+    ${rows.join('')}${legendOpen ? `<div class="tl-k" data-act="legend">${tlKey()}</div>` : ''}</div>
     ${more ? '<button class="link" data-act="morefrises">Jours plus anciens</button>' : ''}`;
 }
 
@@ -547,6 +555,7 @@ const fmtKg = g => `${(g / 1000).toFixed(3).replace('.', ',')} kg`;
 /* Vitamine D : 1 dose par jour. Pastille sur l'accueil : à donner / donnée (heure) ; orange après 20 h si oubliée. */
 const vitdToday = () => list().find(e => e.type === 'vitd' && e.start >= dayStart(now()));
 function vitdHTML() {
+  if (!on('vitd')) return '';
   const v = vitdToday(), late = !v && new Date().getHours() >= 20;
   // donnée : simple affichage, plus rien ne se passe au toucher (corriger ou supprimer : depuis l'historique)
   if (v) return `<div class="vitd ok">${ic('check')}<span>Vitamine D</span><small>donnée à ${hm(v.start)}</small></div>`;
@@ -574,14 +583,14 @@ function describe(e) {
 }
 
 function historyHTML() {
-  const L = list();
+  const L = seen();
   let html = `<div class="adds">
     <button class="btn" data-act="add" data-type="sein">+ Tétée</button>
     <button class="btn" data-act="add" data-type="biberon">+ Biberon</button>
-    <button class="btn" data-act="add" data-type="couche">+ Couche</button>
-    <button class="btn" data-act="add" data-type="tirage">+ Tirage</button>
-    <button class="btn" data-act="add" data-type="sommeil">+ Sommeil</button>
-    <button class="btn" data-act="add" data-type="mesure">+ Mesure</button></div>`;
+    ${on('couche') ? `<button class="btn" data-act="add" data-type="couche">+ Couche</button>` : ''}
+    ${on('tirage') ? `<button class="btn" data-act="add" data-type="tirage">+ Tirage</button>` : ''}
+    ${on('sommeil') ? `<button class="btn" data-act="add" data-type="sommeil">+ Sommeil</button>` : ''}
+    ${on('mesure') ? `<button class="btn" data-act="add" data-type="mesure">+ Mesure</button>` : ''}</div>`;
   if (!L.length) return html + `<p class="sub" style="text-align:center;margin-top:40px">Rien pour l'instant.</p>`;
   html += `<p class="sub" style="margin:10px 4px 0;font-size:12px">« écart » = temps entre ${S.gapFrom === 'debut' ? 'le début' : 'la fin'} du repas précédent et le début de celui-ci.</p>`;
   const reps = repasList(L), items = L.filter(e => !isMeal(e)).map(e => ({ t: e.start, e }));
@@ -656,20 +665,21 @@ function splitGD(s) {
   return (s.tSein ? bar('Temps au sein', s.tG, s.tD, dur) : '') + (s.tirs && s.tirG + s.tirD ? bar('Lait tiré', s.tirG, s.tirD, v => `${v} ml`) : '');
 }
 const kpi = (v, l) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`;
+/* Grille de tuiles sans trou, quel que soit leur nombre (6 : 3+3, 5 : 3+2, 4 : 2+2) */
+const kpiGrid = (tiles, wide = '') => { const t = tiles.filter(Boolean); return `<div class="kpis n${t.length}">${t.join('')}${wide}</div>` };
 /* Aujourd'hui / 24 h : 6 tuiles (2 lignes de 3, sans trou) ; sommeil et détail des couches sur toute la largeur */
 function block(title, s, perDay = 1, compact = false) {
   const r = v => perDay > 1 ? Math.round(v / perDay * 10) / 10 : v;
   return `${title ? `<h2>${title}</h2>` : ''}<div class="card${compact ? ' compact' : ''}">
-    <div class="kpis">
-      ${kpi(r(s.meals), 'repas')}
-      ${kpi(s.ml ? `${s.ml} ml` : '—', s.bibs ? `${s.bibs} biberon${s.bibs > 1 ? 's' : ''}` : 'biberon')}
-      ${kpi(s.tSein ? dur(s.tSein) : '—', 'au sein')}
-      ${kpi(s.gap ? dur(s.gap) : '—', 'entre 2 repas')}
-      ${kpi(s.tirs ? `${s.tirG + s.tirD} ml` : '—', 'tiré')}
-      ${kpi(r(s.couches), 'couches')}
-      ${s.naps ? `<div class="kpi wide"><b>${dur(s.tSleep)}</b><span>sommeil · ${s.naps} dodo${s.naps > 1 ? 's' : ''}</span></div>` : ''}
-      <div class="kpi"><span>Détail des couches</span><div class="kinds">${Object.entries(COUCHE).map(([k, c]) => `<span>${c.l} <b>${r(s.byKind[k])}</b></span>`).join('')}</div></div>
-    </div>
+    ${kpiGrid([
+      kpi(r(s.meals), 'repas'),
+      kpi(s.ml ? `${s.ml} ml` : '—', s.bibs ? `${s.bibs} biberon${s.bibs > 1 ? 's' : ''}` : 'biberon'),
+      kpi(s.tSein ? dur(s.tSein) : '—', 'au sein'),
+      kpi(s.gap ? dur(s.gap) : '—', 'entre 2 repas'),
+      on('tirage') && kpi(s.tirs ? `${s.tirG + s.tirD} ml` : '—', 'tiré'),
+      on('couche') && kpi(r(s.couches), 'couches')],
+      (s.naps ? `<div class="kpi wide"><b>${dur(s.tSleep)}</b><span>sommeil · ${s.naps} dodo${s.naps > 1 ? 's' : ''}</span></div>` : '')
+      + (on('couche') ? `<div class="kpi"><span>Détail des couches</span><div class="kinds">${Object.entries(COUCHE).map(([k, c]) => `<span>${c.l} <b>${r(s.byKind[k])}</b></span>`).join('')}</div></div>` : ''))}
     ${splitGD(s)}
   </div>`;
 }
@@ -678,12 +688,12 @@ function weekHTML(w, days) {
   const ml = v => v ? `${Math.round(v)} ml` : '—';
   const tiles = [
     kpi(fmtN(Math.round(w.meals / 7 * 10) / 10), 'repas / jour'), kpi(w.gap ? dur(w.gap) : '—', 'entre 2 repas'), kpi(dur(w.tSein / 7), 'au sein / jour'),
-    kpi(ml(w.ml / 7), 'biberon / jour'), kpi(ml((w.tirG + w.tirD) / 7), 'tiré / jour'), kpi(fmtN(Math.round(w.couches / 7 * 10) / 10), 'couches / jour')];
+    kpi(ml(w.ml / 7), 'biberon / jour'), on('tirage') && kpi(ml((w.tirG + w.tirD) / 7), 'tiré / jour'), on('couche') && kpi(fmtN(Math.round(w.couches / 7 * 10) / 10), 'couches / jour')];
   const rows = days.map(d => `<tr><th>${new Date(d.a).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric' })}</th>
-    ${[d.s.meals || '—', d.s.tSein ? dur(d.s.tSein) : '—', ml(d.s.ml), ml(d.s.tirG + d.s.tirD)].map(v => `<td${v === '—' ? ' class="none"' : ''}>${v}</td>`).join('')}</tr>`).join('');
+    ${[d.s.meals || '—', d.s.tSein ? dur(d.s.tSein) : '—', ml(d.s.ml), ...(on('tirage') ? [ml(d.s.tirG + d.s.tirD)] : [])].map(v => `<td${v === '—' ? ' class="none"' : ''}>${v}</td>`).join('')}</tr>`).join('');
   const split = splitGD(w);
-  return `<div class="card compact"><div class="kpis">${tiles.join('')}</div>${split}</div>
-    <div class="card"><table class="wk"><thead><tr><th></th>${['Repas', 'Sein', 'Biberon', 'Tiré'].map(h => `<th><span>${h}</span></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
+  return `<div class="card compact">${kpiGrid(tiles)}${split}</div>
+    <div class="card"><table class="wk"><thead><tr><th></th>${['Repas', 'Sein', 'Biberon', ...(on('tirage') ? ['Tiré'] : [])].map(h => `<th><span>${h}</span></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 /* Tableau 7 jours : chaque colonne prend juste sa place, puis l'espace libre est réparti à parts égales
    de chaque côté de chaque trait vertical (même écart texte / trait partout). */
@@ -699,12 +709,12 @@ function fitWeek() {
 }
 addEventListener('resize', fitWeek);
 function statsHTML() {
-  const L = list(), t = now(), t0 = dayStart(t);
+  const L = seen(), t = now(), t0 = dayStart(t);
   const days = [];
   const dayAt = i => { const d = new Date(t0); d.setDate(d.getDate() - i); return d.getTime() };   // jours réels, même au changement d'heure
   for (let i = 0; i < 7; i++) { const a = dayAt(i), b = dayAt(i - 1); days.push({ a, s: summarize(L.filter(e => e.start >= a && e.start < b), a, b) }) }
   const week = summarize(L.filter(e => e.start >= dayAt(6)), dayAt(6), t);
-  const tabs = [['today', "Aujourd'hui"], ['24h', '24 h'], ['week', '7 jours'], ['frises', 'Frises'], ['growth', 'Croissance']];
+  const tabs = [['today', "Aujourd'hui"], ['24h', '24 h'], ['week', '7 jours'], ['frises', 'Frises'], ['growth', 'Croissance']].filter(x => x[0] !== 'growth' || on('mesure'));
   const tab = tabs.some(x => x[0] === S.statTab) ? S.statTab : 'today';
   const head = `<div class="tabs">${tabs.map(([k, l]) => `<button class="${k === tab ? 'on' : ''}" data-act="stattab" data-tab="${k}">${l}</button>`).join('')}</div>`;
   const pane = tab === 'today' ? block(null, days[0].s)
@@ -736,7 +746,7 @@ function growthHTML(L, noTitle) {
   }
   const gain = P.length >= 2 ? (() => { const a = P.at(-2), b = P.at(-1), days = Math.max(1, (b.start - a.start) / 864e5); return `${b.poids - a.poids >= 0 ? '+' : ''}${Math.round((b.poids - a.poids) / days)} g/jour depuis la mesure précédente` })() : '';
   return `${noTitle ? '' : '<h2>Croissance</h2>'}<div class="card">
-    <div class="kpis">${kpi(lp ? fmtKg(lp.poids) : '—', 'poids')}${kpi(lt ? fmtN(lt.taille) + ' cm' : '—', 'taille')}${kpi(lh ? fmtN(lh.tete) + ' cm' : '—', 'tour de tête')}
+    <div class="kpis n4">${kpi(lp ? fmtKg(lp.poids) : '—', 'poids')}${kpi(lt ? fmtN(lt.taille) + ' cm' : '—', 'taille')}${kpi(lh ? fmtN(lh.tete) + ' cm' : '—', 'tour de tête')}
       ${kpi(M.length ? new Date(M.at(-1).start).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '—', 'dernière mesure')}</div>
     ${chart}${gain ? `<p class="sub">${gain}</p>` : ''}
     <button class="btn row-btn" data-act="mesure" style="margin-top:10px;width:100%">${ic('plus')}Ajouter une mesure</button>
@@ -754,6 +764,11 @@ function settingsHTML() {
         <label>Mode jour jamais avant<select id="morning">${[6, 7, 8, 9, 10].map(h => `<option value="${h}" ${S.morning === h ? 'selected' : ''}>${h} h</option>`).join('')}</select></label>` })() : ''}
       <label class="toggle"><span>Mode une main <small class="sub">(boutons en bas)</small></span><input type="checkbox" id="onehand" ${S.onehand ? 'checked' : ''}></label>
       <label>Votre prénom (enregistré avec chaque entrée)<input id="name" value="${esc(S.name)}" placeholder="ex. Papa"></label>
+    </div>
+    <h2>Ce que j'utilise</h2>
+    <div class="card set">
+      ${Object.entries(USES).map(([k, l]) => `<label class="toggle"><span>${l}</span><input type="checkbox" data-use="${k}" ${on(k) ? 'checked' : ''}></label>`).join('')}
+      <p>Décoché : masqué partout sur ce téléphone. Rien n'est effacé, il suffit de recocher.</p>
     </div>
     <h2>Repas</h2>
     <div class="card set">
@@ -1110,6 +1125,7 @@ document.addEventListener('click', ev => {
 document.addEventListener('change', ev => {
   const t = ev.target;
   if (t.name === 'theme' && t.closest('#themeSeg')) { S.theme = t.value; S.force = null; saveSettings(); render(true) }
+  else if (t.dataset.use in USES) { S.hide = { ...S.hide, [t.dataset.use]: !t.checked }; saveSettings() }
   else if (t.id === 'onehand') { S.onehand = t.checked; saveSettings(); applyTheme() }
   else if (t.name === 'guard') { S.guard = t.value; armed = null; saveSettings(); render(true) }
   else if (t.name === 'delay') { S.delay = +t.value; saveSettings() }
