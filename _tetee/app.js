@@ -962,7 +962,7 @@ function lastMilk() {
 function quickMl() {
   const b = list().filter(e => e.type === 'biberon' && e.ml > 0).slice(0, 5); if (!b.length) return [];
   const m = Math.max(5, Math.round(b.reduce((t, e) => t + e.ml, 0) / b.length / 5) * 5);
-  return [m - 15, m, m + 15].filter(v => v > 0);
+  return m > 5 ? [Math.max(5, m - 15), m, m + 15] : [5, 20, 35];   // toujours 3
 }
 function bibDialog() {
   let ml = 0; const milk = lastMilk(), quick = quickMl();

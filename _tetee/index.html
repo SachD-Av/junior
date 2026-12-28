@@ -125,6 +125,8 @@ dialog menu .btn{min-height:52px;font-size:16px;padding:10px 16px;flex:1}
 .mlv input::-webkit-inner-spin-button,.mlv input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 #mlr{width:100%;padding:0;height:36px;background:none;border:0;accent-color:var(--accent)}
 .mlv input:focus{border-color:var(--fg)}
+/* biberon : la case du chiffre a le format du bouton du milieu, juste au-dessus */
+.qml+.mlv{grid-template-columns:repeat(3,1fr);gap:8px!important;margin-top:4px} .qml+.mlv input{width:100%;min-width:0;border-radius:18px}
 :root[data-theme="night"] input[type=range]{color-scheme:dark;accent-color:var(--fg)!important}   /* pas de barre blanche la nuit */
 .mlv span{font-size:14px;color:var(--muted)}
 .quick{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
