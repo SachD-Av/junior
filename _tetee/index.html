@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Tétée</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com/firebasejs/10.12.2/; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://www.google.com; connect-src 'self' https://firestore.googleapis.com https://www.gstatic.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
@@ -437,6 +437,13 @@ nav button.on{color:var(--fg)}
 @keyframes fete-pop{0%{opacity:0;transform:scale(.6)}12%{opacity:1;transform:scale(1.08)}20%{transform:scale(1)}80%{opacity:1}100%{opacity:0;transform:scale(.96)}}
 @media (prefers-reduced-motion:reduce){.fete i{display:none}.fete b{animation:fete-fade 2.5s ease forwards}
   @keyframes fete-fade{0%,100%{opacity:0}10%,80%{opacity:1}}}
+/* clavier ouvert (peu de hauteur) : fenêtres plus serrées, pour que les boutons du bas restent entiers */
+@media (max-height:620px){
+  dialog{padding:12px 16px;margin-bottom:8px;max-height:calc(100% - 16px)} dialog form{gap:8px} dialog h3{font-size:18px}
+  dialog menu{margin-top:0} dialog menu .btn{min-height:46px;padding:6px 14px}
+  .qml .btn{min-height:44px} .mlv input{font-size:34px;padding:0} #mlr,.rng{height:26px}
+  .pump .mlv input{font-size:26px} .when input[type=time]{font-size:19px;padding:5px} .when select{padding:5px 8px} dialog .seg label{padding-top:8px;padding-bottom:8px}
+}
 </style>
 </head>
 <body>
