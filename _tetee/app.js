@@ -35,9 +35,13 @@ function whenHTML(name, t, optional = false) {
 function readWhen(f, name) {
   const v = f[name]?.value; if (!v) return null;
   const [h, m] = v.split(':').map(Number), d = new Date(dayStart(now()));
-  d.setDate(d.getDate() + (+f[name + '_d'].value || 0)); d.setHours(h, m, 0, 0);
+  const off = +f[name + '_d'].value || 0;
+  d.setDate(d.getDate() + off); d.setHours(h, m, 0, 0);
+  // « 23:50, aujourd'hui » noté à 0:10 : c'était hier soir
+  if (!off && isFuture(d.getTime())) { const y = new Date(d); y.setDate(y.getDate() - 1); if (now() - y < 12 * 36e5) return y.getTime() }
   return d.getTime();
 }
+const isFuture = t => t != null && t > now() + 5 * 6e4;
 const buzz = () => navigator.vibrate?.(25);
 const SIDE = { G: 'Gauche', D: 'Droit' };    // libellés des boutons (sein gauche / sein droit)
 const SEIN = { G: 'gauche', D: 'droit' };     // « sein gauche / sein droit »
@@ -94,6 +98,11 @@ const S = Object.assign({ theme: 'auto', onehand: true, name: '', fb: null, fam:
   prot: { start: true, switch: true, stop: true, cancel: true, quick: true } }, LS.get('tt_settings', {}));
 if (!S.themeV2) { S.theme = 'auto'; S.themeV2 = 1; if (!OLD_HOST) LS.set('tt_settings', S) } // l'ancien bouton 🌙 désactivait l'auto pour toujours
 S.prot = Object.assign({ start: true, switch: true, stop: true, cancel: true, quick: true }, S.prot);
+/* Ce que la famille utilise (Réglages) : un élément décoché est masqué partout sur ce téléphone, ses données sont gardées */
+const USES = { couche: 'Couches', tirage: 'Tirage', sommeil: 'Dodo', vitd: 'Vitamine D', mesure: 'Croissance (poids, taille)' };
+// sans choix explicite : dodo et croissance n'apparaissent que si on en a déjà noté
+const on = type => typeof S.hide?.[type] === 'boolean' ? !S.hide[type]
+  : !['sommeil', 'mesure'].includes(type) || [...events.values()].some(e => e.type === type && !e.del);
 const saveSettings = () => { if (!OLD_HOST) LS.set('tt_settings', S) };   // rien n'est plus écrit à l'ancienne adresse
 /* Toute donnée venant de l'extérieur (synchro, import, stockage) est revalidée :
    types stricts, longueurs bornées, id alphanumérique. Rien d'autre n'atteint le HTML. */
@@ -129,13 +138,14 @@ function cleanSettings() {
   one('theme', inL(['auto', 'day', 'night']), 'auto'); one('onehand', isB, true);
   S.name = typeof S.name === 'string' ? S.name.slice(0, 40) : '';
   one('milk', inL(['artificiel', 'maternel']), 'artificiel'); one('guard', inL(['undo', 'double', 'confirm', 'none']), 'undo');
-  one('delay', inL([3, 5, 10, 15]), 10); one('morning', inL([6, 7, 8, 9, 10]), 8); one('minFeed', inL([0, 5, 30, 60]), 5); one('longPause', inL([0, 10, 15, 20, 25, 30]), 25); one('histMode', inL(['entete', 'simple']), 'entete'); one('gapFrom', inL(['fin', 'debut']), 'fin');
+  one('delay', inL([3, 5, 10, 15]), 10); one('morning', inL([6, 7, 8, 9, 10]), 8); one('minFeed', inL([0, 5, 30, 60]), 5); one('longPause', inL([10, 15, 20, 25, 30]), 25); one('histMode', inL(['entete', 'simple']), 'entete'); one('gapFrom', inL(['fin', 'debut']), 'fin');
   one('remind', isB, false); one('remindEvery', v => Number.isInteger(v) && v >= 30 && v <= 720, 180); one('remindNight', isB, true);
   one('remindSnooze', v => v === null || isN(v), null); one('remindU', isN, 0); one('remindNotified', v => v === null || typeof v === 'string', null);
   one('ntfy', isB, false); one('ntfyTopic', v => v === null || /^tetee-[0-9a-f]{24}$/.test(v), null);
-  one('statTab', inL(['today', '24h', 'week', 'growth']), 'today'); one('syncedAt', isN, 0);
+  one('statTab', inL(['today', '24h', 'week', 'frises', 'growth']), 'today'); one('syncedAt', isN, 0);
   one('syncedFam', v => v === null || v === undefined || FAM_RE.test(v), null);
   one('force', v => v === null || v === undefined || (v && isB(v.night) && isN(v.until)), null);
+  S.hide = Object.fromEntries(Object.keys(USES).filter(k => typeof S.hide?.[k] === 'boolean').map(k => [k, S.hide[k]]));
   S.prot = Object.fromEntries(['start', 'switch', 'stop', 'cancel', 'quick'].map(k => [k, S.prot?.[k] !== false]));
   // configuration Firebase : mêmes contrôles qu'à l'invitation (sinon on repasse en local)
   const c = S.fb && parseCfg(JSON.stringify(S.fb));
@@ -150,9 +160,12 @@ saveLocal();                                         // stockage réécrit avec 
 let view = 'home', cloud = null;
 
 const list = () => [...events.values()].filter(e => !e.del).sort((a, b) => b.start - a.start);
+const seen = () => { const off = Object.keys(USES).filter(k => !on(k)); return list().filter(e => !off.includes(e.type)) };   // ce qui s'affiche (sans les éléments décochés)
 const active = () => list().find(e => e.type === 'sein' && !e.end);
 const sleeping = () => list().find(e => e.type === 'sommeil' && e.end == null);
 const sleepMs = (e, a = -Infinity, b = Infinity, t = now()) => Math.max(0, Math.min(e.end ?? t, b) - Math.max(e.start, a));
+/* Entrées de la période [a, b[ ; un dodo compte dès qu'il la chevauche (nuit commencée la veille), summarize le coupe aux bornes */
+const within = (L, a, b = Infinity) => L.filter(e => e.type === 'sommeil' ? (e.end ?? now()) > a && e.start < b : e.start >= a && e.start < b);
 const openSeg = e => e.segs.find(s => !s.b);
 const sideMs = (e, side, t = now()) => e.segs.filter(s => !side || s.s === side).reduce((m, s) => m + ((s.b ?? t) - s.a), 0);
 /* Heure retenue d'un repas : son début, sauf si la tétée contient une longue pause
@@ -279,6 +292,8 @@ function confirmDialog(ask, fn) {
 /* Deux tétées ouvertes en même temps (démarrées sur les 2 téléphones avant la synchro,
    ou téléphone hors ligne) : on garde la plus récente et on ferme les autres à son début. */
 function fixOpenFeeds() {
+  const zz = list().filter(e => e.type === 'sommeil' && e.end == null);   // même règle pour deux dodos en cours
+  for (const e of zz.slice(1)) { e.end = Math.max(e.start, Math.min(zz[0].start, now())); put(e) }
   const open = list().filter(e => e.type === 'sein' && !e.end);
   for (const e of open.slice(1)) {
     const cut = Math.min(open[0].start, now()), o = openSeg(e);
@@ -350,7 +365,8 @@ function adjustDialog() {
 }
 function forgotDialog() {
   dialog(`<h3>${ic('plus')} Ajouter un oubli</h3>
-    <button class="btn row-btn" value="sein">${ic('feed')}Tétée</button><button class="btn row-btn" value="biberon">${ic('bottle')}Biberon</button><button class="btn row-btn" value="couche">${ic('diaper')}Couche</button><button class="btn row-btn" value="tirage">${ic('pump')}Tirage</button><button class="btn row-btn" value="sommeil">${ic('moon2')}Sommeil</button><button class="btn row-btn" value="mesure">${ic('scale')}Mesure (poids, taille)</button><button class="btn row-btn" value="vitd">${ic('pill')}Vitamine D</button>
+    <button class="btn row-btn" value="sein">${ic('feed')}Tétée</button><button class="btn row-btn" value="biberon">${ic('bottle')}Biberon</button>${[['couche', 'diaper', 'Couche'], ['tirage', 'pump', 'Tirage'], ['sommeil', 'moon2', 'Sommeil'], ['mesure', 'scale', 'Mesure (poids, taille)'], ['vitd', 'pill', 'Vitamine D']]
+      .filter(x => on(x[0])).map(([k, i, l]) => `<button class="btn row-btn" value="${k}">${ic(i)}${l}</button>`).join('')}
     <menu><button class="btn" value="cancel">Annuler</button></menu>`, v => setTimeout(() => newEntry(v)));
 }
 function lastMesure() { const m = list().find(e => e.type === 'mesure'); return m ? { poids: m.poids, taille: m.taille, tete: m.tete } : {} }
@@ -458,9 +474,9 @@ function homeHTML() {
       <button class="link${armCls('cancel')}" data-act="cancel">Annuler la tétée</button>
     </section>`;
   }
-  const L = list(), rp = repasList(L).at(-1), meal = rp?.first, lastSein = L.find(x => x.type === 'sein' && x.end);
-  const lastSide = lastSein?.segs.at(-1)?.s, lastCouche = L.find(x => x.type === 'couche'), lastBib = L.find(x => x.type === 'biberon'), zz = sleeping();
-  const t0 = dayStart(now()), today = summarize(L.filter(x => x.start >= t0));
+  const L = seen(), rp = repasList(L).at(-1), meal = rp?.first, lastSein = L.find(x => x.type === 'sein' && x.end);
+  const lastSide = lastSein?.segs.at(-1)?.s, lastCouche = L.find(x => x.type === 'couche'), lastBib = L.find(x => x.type === 'biberon'), zz = on('sommeil') && sleeping();
+  const t0 = dayStart(now()), today = summarize(within(L, t0), t0);
   let sub = '—';
   if (rp) {   // sous le grand chiffre : juste les heures du repas (le détail est dans les petites cases)
     const nb = t => `<span style="white-space:nowrap">${t}</span>`;
@@ -473,15 +489,15 @@ function homeHTML() {
       ${S.remind && meal ? `<div class="next" data-t="next"></div>` : ''}
     </button>
     ${S.remind && meal && nextMeal() && nextMeal().at - now() < 30 * 6e4 ? `<button class="link" data-act="snooze">Repousser le rappel de 30 min</button>` : ''}
-    <div class="grid3 mini-tiles">
+    <div class="grid3 mini-tiles${on('couche') ? '' : ' two'}">
       <div class="card tile"><span class="lbl">Dernier sein</span><b>${lastSein && lastSide ? SIDE[lastSide] : '—'}</b>${lastSein ? `<small class="tv">${dur(sideMs(lastSein))}</small>` : ''}</div>
       <div class="card tile"><span class="lbl">Biberon il y a</span><b data-t="sinceBib">${lastBib ? '' : '—'}</b>${lastBib ? `<small class="tv">${lastBib.ml} ml</small>` : ''}</div>
-      <div class="card tile"><span class="lbl">Couche il y a</span><b data-t="sinceCouche">${lastCouche ? '' : '—'}</b>${lastCouche ? `<small class="tv ck-tv">${ic(COUCHE[coucheKind(lastCouche)].ic)}${COUCHE[coucheKind(lastCouche)].l.toLowerCase()}</small>` : ''}</div>
+      ${on('couche') ? `<div class="card tile"><span class="lbl">Couche il y a</span><b data-t="sinceCouche">${lastCouche ? '' : '—'}</b>${lastCouche ? `<small class="tv ck-tv">${ic(COUCHE[coucheKind(lastCouche)].ic)}${COUCHE[coucheKind(lastCouche)].l.toLowerCase()}</small>` : ''}</div>` : ''}
     </div>
     ${vitdHTML()}
     <div class="card today">
       <div class="today-h"><span class="lbl">Aujourd'hui</span>
-        <span><b>${today.seins}</b> tétée${today.seins > 1 ? 's' : ''} · <b>${today.bibs}</b> bib. ${today.ml ? `(${today.ml} ml)` : ''} · <b>${today.couches}</b> couche${today.couches > 1 ? 's' : ''}${today.tirs ? ` · <b>${today.tirG + today.tirD}</b> ml tirés` : ''}${today.tSleep ? ` · <b>${dur(today.tSleep)}</b> de sommeil` : ''}</span></div>
+        <span><b>${today.seins}</b> tétée${today.seins > 1 ? 's' : ''} · <b>${today.bibs}</b> bib. ${today.ml ? `(${today.ml} ml)` : ''}${on('couche') ? ` · <b>${today.couches}</b> couche${today.couches > 1 ? 's' : ''}` : ''}${today.tirs ? ` · <b>${today.tirG + today.tirD}</b> ml tirés` : ''}${today.tSleep ? ` · <b>${dur(today.tSleep)}</b> de sommeil` : ''}</span></div>
       ${timeline(L)}
     </div>
     <div class="spacer"></div>
@@ -490,11 +506,11 @@ function homeHTML() {
       ${['G', 'D'].map(s => `<button class="btn side ${s}${armCls('start' + s)}" data-act="side" data-s="${s}">${s}<small>${SIDE[s]}</small>
         ${lastSide === s ? '<span class="badge">dernier</span>' : ''}</button>`).join('')}
     </div>
-    <div class="grid4">
+    <div class="grid4" style="grid-template-columns:repeat(${1 + ['couche', 'tirage', 'sommeil'].filter(on).length},1fr)">
       <button class="btn" data-act="bib">${ic('bottle')}<span>Biberon</span></button>
-      <button class="btn" data-act="couche">${ic('diaper')}<span>Couche</span></button>
-      <button class="btn" data-act="tirage">${ic('pump')}<span>Tirage</span></button>
-      <button class="btn${zz ? ' sleeping' : ''}" data-act="sleep">${ic('moon2')}<span>${zz ? 'Réveil' : 'Dodo'}</span></button>
+      ${on('couche') ? `<button class="btn" data-act="couche">${ic('diaper')}<span>Couche</span></button>` : ''}
+      ${on('tirage') ? `<button class="btn" data-act="tirage">${ic('pump')}<span>Tirage</span></button>` : ''}
+      ${on('sommeil') ? `<button class="btn${zz ? ' sleeping' : ''}" data-act="sleep">${ic('moon2')}<span>${zz ? 'Réveil' : 'Dodo'}</span></button>` : ''}
     </div>
     <button class="link" data-act="forgot">Ajouter un oubli</button>
   </section>`;
@@ -502,21 +518,44 @@ function homeHTML() {
 
 /* Frise de la journée (minuit → minuit) : tétées par sein, biberons, couches, et l'heure actuelle */
 let legendOpen = false;   // légende de la frise : affichée seulement après un tap sur la frise
-function timeline(L) {
-  const t0 = dayStart(now()), pct = t => Math.max(0, Math.min(100, (t - t0) / 864e5 * 100)).toFixed(2), T = now();
+/** Marques de la frise pour le jour qui commence à t0 (de t0 à t1, le lendemain à minuit). */
+function tlMarks(L, t0, t1) {
+  const pct = t => Math.max(0, Math.min(100, (t - t0) / (t1 - t0) * 100)).toFixed(2), T = now();
   let marks = '';
   for (const e of L) {
+    if (e.start >= t1) continue;
     if (e.start < t0 - 18 * 36e5) break;          // liste triée du plus récent au plus ancien (un dodo peut commencer la veille)
     if (e.type === 'sommeil') { const a = Math.max(e.start, t0), b = e.end ?? T; if (b > t0) marks = `<i class="tl-z" style="left:${pct(a)}%;width:${(pct(b) - pct(a)).toFixed(2)}%"></i>` + marks; continue }
     if (e.start < t0 - 3 * 36e5) continue;
     if (e.type === 'sein') for (const g of e.segs) {
-      const a = Math.max(g.a, t0), b = g.b ?? T; if (b <= t0) continue;
+      const a = Math.max(g.a, t0), b = g.b ?? T; if (b <= t0 || a >= t1) continue;
       marks += `<i class="tl-s ${g.s}" style="left:${pct(a)}%;width:max(3px,${(pct(b) - pct(a)).toFixed(2)}%)"></i>`;
-    } else if (e.start >= t0) marks += `<i class="tl-${{ biberon: 'b', tirage: 't' }[e.type] || 'c'}${e.type === 'couche' ? ' ' + coucheKind(e) : ''}${e.type === 'biberon' ? (e.milk === 'maternel' ? ' m' : ' a') : ''}" style="left:${pct(e.start)}%"></i>`;
+    } else if (e.start >= t0 && ['biberon', 'tirage', 'couche'].includes(e.type)) marks += `<i class="tl-${{ biberon: 'b', tirage: 't' }[e.type] || 'c'}${e.type === 'couche' ? ' ' + coucheKind(e) : ''}${e.type === 'biberon' ? (e.milk === 'maternel' ? ' m' : ' a') : ''}" style="left:${pct(e.start)}%"></i>`;
   }
-  return `<div class="tl-w"><div class="tl" data-act="legend" role="button" aria-label="Afficher la légende">${marks}<i class="tl-now" style="left:${pct(T)}%"></i></div>
+  return marks + (T >= t0 && T < t1 ? `<i class="tl-now" style="left:${pct(T)}%"></i>` : '');
+}
+const nextDay = t0 => { const d = new Date(t0); d.setDate(d.getDate() + 1); return d.getTime() };   // jour réel, même au changement d'heure
+const tlKey = () => `<span><i class="tl-s G"></i>Gauche</span><span><i class="tl-s D"></i>Droit</span><span><i class="tl-b m"></i>Bib. maternel</span><span><i class="tl-b a"></i>Bib. artificiel</span>${on('tirage') ? '<span><i class="tl-t"></i>Tirage</span>' : ''}${on('sommeil') ? '<span><i class="tl-z"></i>Sommeil</span>' : ''}${on('couche') ? '<span><i class="tl-c"></i>Couche</span>' : ''}`;
+function timeline(L) {
+  const t0 = dayStart(now());
+  return `<div class="tl-w"><div class="tl" data-act="legend" role="button" aria-label="Afficher la légende">${tlMarks(L, t0, nextDay(t0))}</div>
     <div class="tl-h"><span>0 h</span><span>6 h</span><span>12 h</span><span>18 h</span><span>24 h</span></div>
-    <div class="tl-k${legendOpen ? ' open' : ''}" data-act="legend"><span><i class="tl-s G"></i>Gauche</span><span><i class="tl-s D"></i>Droit</span><span><i class="tl-b m"></i>Bib. maternel</span><span><i class="tl-b a"></i>Bib. artificiel</span><span><i class="tl-t"></i>Tirage</span><span><i class="tl-z"></i>Sommeil</span><span><i class="tl-c"></i>Couche</span></div></div>`;
+    <div class="tl-k${legendOpen ? ' open' : ''}" data-act="legend">${tlKey()}</div></div>`;
+}
+/* Stats → Frises : une frise par jour, les unes sous les autres, pour voir le rythme d'un coup d'œil */
+let friseDays = 14;
+function renderKeep() { const y = $('.stats-pane')?.scrollTop || 0; render(); const p = $('.stats-pane'); if (p) p.scrollTop = y }   // sans revenir en haut de la liste
+function frisesHTML(L) {
+  const first = L.length ? dayStart(L.at(-1).start) : dayStart(now()), rows = [];
+  let t0 = dayStart(now()), t1 = nextDay(t0);
+  for (let i = 0; i < friseDays && t0 >= first; i++) {
+    rows.push(`<div class="fr"><span>${new Date(t0).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric' })}</span><div class="tl" data-act="legend">${tlMarks(L.filter(e => e.start < t1 && e.start >= t0 - 864e5), t0, t1)}</div></div>`);
+    t1 = t0; const d = new Date(t0); d.setDate(d.getDate() - 1); t0 = d.getTime();
+  }
+  const more = t0 >= first;
+  return `<div class="card frs"><div class="fr"><span></span><div class="tl-h"><span>0 h</span><span>6 h</span><span>12 h</span><span>18 h</span><span>24 h</span></div></div>
+    ${rows.join('')}${legendOpen ? `<div class="tl-k" data-act="legend">${tlKey()}</div>` : ''}</div>
+    ${more ? '<button class="link" data-act="morefrises">Jours plus anciens</button>' : ''}`;
 }
 
 const fmtN = n => String(n).replace('.', ',');
@@ -524,6 +563,7 @@ const fmtKg = g => `${(g / 1000).toFixed(3).replace('.', ',')} kg`;
 /* Vitamine D : 1 dose par jour. Pastille sur l'accueil : à donner / donnée (heure) ; orange après 20 h si oubliée. */
 const vitdToday = () => list().find(e => e.type === 'vitd' && e.start >= dayStart(now()));
 function vitdHTML() {
+  if (!on('vitd')) return '';
   const v = vitdToday(), late = !v && new Date().getHours() >= 20;
   // donnée : simple affichage, plus rien ne se passe au toucher (corriger ou supprimer : depuis l'historique)
   if (v) return `<div class="vitd ok">${ic('check')}<span>Vitamine D</span><small>donnée à ${hm(v.start)}</small></div>`;
@@ -550,15 +590,16 @@ function describe(e) {
   return { ic: ic(k.ic), t: `Couche ${k.l.toLowerCase()}`, d: k.sub };
 }
 
+let histMax = 400;   // « Jours plus anciens » en ajoute
 function historyHTML() {
-  const L = list();
+  const L = seen();
   let html = `<div class="adds">
     <button class="btn" data-act="add" data-type="sein">+ Tétée</button>
     <button class="btn" data-act="add" data-type="biberon">+ Biberon</button>
-    <button class="btn" data-act="add" data-type="couche">+ Couche</button>
-    <button class="btn" data-act="add" data-type="tirage">+ Tirage</button>
-    <button class="btn" data-act="add" data-type="sommeil">+ Sommeil</button>
-    <button class="btn" data-act="add" data-type="mesure">+ Mesure</button></div>`;
+    ${on('couche') ? `<button class="btn" data-act="add" data-type="couche">+ Couche</button>` : ''}
+    ${on('tirage') ? `<button class="btn" data-act="add" data-type="tirage">+ Tirage</button>` : ''}
+    ${on('sommeil') ? `<button class="btn" data-act="add" data-type="sommeil">+ Sommeil</button>` : ''}
+    ${on('mesure') ? `<button class="btn" data-act="add" data-type="mesure">+ Mesure</button>` : ''}</div>`;
   if (!L.length) return html + `<p class="sub" style="text-align:center;margin-top:40px">Rien pour l'instant.</p>`;
   html += `<p class="sub" style="margin:10px 4px 0;font-size:12px">« écart » = temps entre ${S.gapFrom === 'debut' ? 'le début' : 'la fin'} du repas précédent et le début de celui-ci.</p>`;
   const reps = repasList(L), items = L.filter(e => !isMeal(e)).map(e => ({ t: e.start, e }));
@@ -569,7 +610,7 @@ function historyHTML() {
       <span class="tm">${time}<small>${gap || ''}</small></span></button>`;
   const pick = list => list.length === 1 ? `data-act="edit" data-id="${list[0].id}"` : `data-act="pickmeal" data-ids="${list.map(e => e.id).join(',')}"`;
   let day = null;
-  for (const it of items.slice(0, 400)) {
+  for (const it of items.slice(0, histMax)) {
     const dn = dayName(it.t);
     if (dn !== day) { day = dn; html += `<div class="day">${dn}</div>` }
     if (it.e) {                                       // couche, tirage, sommeil, mesure, vitamine D, tétée en cours
@@ -599,6 +640,7 @@ function historyHTML() {
     lines.sort((x, y) => y.t - x.t);
     html += `<div class="meal simple">${lines.map((l, i) => l.html(i === lines.length - 1 ? gap : '')).join('')}</div>`;
   }
+  if (items.length > histMax) html += '<button class="link" data-act="morehist">Jours plus anciens</button>';
   return html;
 }
 
@@ -633,34 +675,35 @@ function splitGD(s) {
   return (s.tSein ? bar('Temps au sein', s.tG, s.tD, dur) : '') + (s.tirs && s.tirG + s.tirD ? bar('Lait tiré', s.tirG, s.tirD, v => `${v} ml`) : '');
 }
 const kpi = (v, l) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`;
+/* Grille de tuiles sans trou, quel que soit leur nombre (6 : 3+3, 5 : 3+2, 4 : 2+2) */
+const kpiGrid = (tiles, wide = '') => { const t = tiles.filter(Boolean); return `<div class="kpis n${t.length}">${t.join('')}${wide}</div>` };
 /* Aujourd'hui / 24 h : 6 tuiles (2 lignes de 3, sans trou) ; sommeil et détail des couches sur toute la largeur */
 function block(title, s, perDay = 1, compact = false) {
   const r = v => perDay > 1 ? Math.round(v / perDay * 10) / 10 : v;
   return `${title ? `<h2>${title}</h2>` : ''}<div class="card${compact ? ' compact' : ''}">
-    <div class="kpis">
-      ${kpi(r(s.meals), 'repas')}
-      ${kpi(s.ml ? `${s.ml} ml` : '—', s.bibs ? `${s.bibs} biberon${s.bibs > 1 ? 's' : ''}` : 'biberon')}
-      ${kpi(s.tSein ? dur(s.tSein) : '—', 'au sein')}
-      ${kpi(s.gap ? dur(s.gap) : '—', 'entre 2 repas')}
-      ${kpi(s.tirs ? `${s.tirG + s.tirD} ml` : '—', 'tiré')}
-      ${kpi(r(s.couches), 'couches')}
-      ${s.naps ? `<div class="kpi wide"><b>${dur(s.tSleep)}</b><span>sommeil · ${s.naps} dodo${s.naps > 1 ? 's' : ''}</span></div>` : ''}
-      <div class="kpi"><span>Détail des couches</span><div class="kinds">${Object.entries(COUCHE).map(([k, c]) => `<span>${c.l} <b>${r(s.byKind[k])}</b></span>`).join('')}</div></div>
-    </div>
+    ${kpiGrid([
+      kpi(r(s.meals), 'repas'),
+      kpi(s.ml ? `${s.ml} ml` : '—', s.bibs ? `${s.bibs} biberon${s.bibs > 1 ? 's' : ''}` : 'biberon'),
+      kpi(s.tSein ? dur(s.tSein) : '—', 'au sein'),
+      kpi(s.gap ? dur(s.gap) : '—', 'entre 2 repas'),
+      on('tirage') && kpi(s.tirs ? `${s.tirG + s.tirD} ml` : '—', 'tiré'),
+      on('couche') && kpi(r(s.couches), 'couches')],
+      (s.naps ? `<div class="kpi wide"><b>${dur(s.tSleep)}</b><span>sommeil · ${s.naps} dodo${s.naps > 1 ? 's' : ''}</span></div>` : '')
+      + (on('couche') ? `<div class="kpi"><span>Détail des couches</span><div class="kinds">${Object.entries(COUCHE).map(([k, c]) => `<span>${c.l} <b>${r(s.byKind[k])}</b></span>`).join('')}</div></div>` : ''))}
     ${splitGD(s)}
   </div>`;
 }
 /* 7 jours : 6 tuiles (moyennes par jour) et un petit tableau jour par jour, mêmes colonnes */
-function weekHTML(w, days) {
+function weekHTML(w, days, n) {
   const ml = v => v ? `${Math.round(v)} ml` : '—';
   const tiles = [
-    kpi(fmtN(Math.round(w.meals / 7 * 10) / 10), 'repas / jour'), kpi(w.gap ? dur(w.gap) : '—', 'entre 2 repas'), kpi(dur(w.tSein / 7), 'au sein / jour'),
-    kpi(ml(w.ml / 7), 'biberon / jour'), kpi(ml((w.tirG + w.tirD) / 7), 'tiré / jour'), kpi(fmtN(Math.round(w.couches / 7 * 10) / 10), 'couches / jour')];
+    kpi(fmtN(Math.round(w.meals / n * 10) / 10), 'repas / jour'), kpi(w.gap ? dur(w.gap) : '—', 'entre 2 repas'), kpi(dur(w.tSein / n), 'au sein / jour'),
+    kpi(ml(w.ml / n), 'biberon / jour'), on('tirage') && kpi(ml((w.tirG + w.tirD) / n), 'tiré / jour'), on('couche') && kpi(fmtN(Math.round(w.couches / n * 10) / 10), 'couches / jour')];
   const rows = days.map(d => `<tr><th>${new Date(d.a).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric' })}</th>
-    ${[d.s.meals || '—', d.s.tSein ? dur(d.s.tSein) : '—', ml(d.s.ml), ml(d.s.tirG + d.s.tirD)].map(v => `<td${v === '—' ? ' class="none"' : ''}>${v}</td>`).join('')}</tr>`).join('');
+    ${[d.s.meals || '—', d.s.tSein ? dur(d.s.tSein) : '—', ml(d.s.ml), ...(on('tirage') ? [ml(d.s.tirG + d.s.tirD)] : [])].map(v => `<td${v === '—' ? ' class="none"' : ''}>${v}</td>`).join('')}</tr>`).join('');
   const split = splitGD(w);
-  return `<div class="card compact"><div class="kpis">${tiles.join('')}</div>${split}</div>
-    <div class="card"><table class="wk"><thead><tr><th></th>${['Repas', 'Sein', 'Biberon', 'Tiré'].map(h => `<th><span>${h}</span></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
+  return `<div class="card compact">${kpiGrid(tiles)}${split}</div>
+    <div class="card"><table class="wk"><thead><tr><th></th>${['Repas', 'Sein', 'Biberon', ...(on('tirage') ? ['Tiré'] : [])].map(h => `<th><span>${h}</span></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 /* Tableau 7 jours : chaque colonne prend juste sa place, puis l'espace libre est réparti à parts égales
    de chaque côté de chaque trait vertical (même écart texte / trait partout). */
@@ -676,18 +719,21 @@ function fitWeek() {
 }
 addEventListener('resize', fitWeek);
 function statsHTML() {
-  const L = list(), t = now(), t0 = dayStart(t);
+  const L = seen(), t = now(), t0 = dayStart(t);
   const days = [];
   const dayAt = i => { const d = new Date(t0); d.setDate(d.getDate() - i); return d.getTime() };   // jours réels, même au changement d'heure
-  for (let i = 0; i < 7; i++) { const a = dayAt(i), b = dayAt(i - 1); days.push({ a, s: summarize(L.filter(e => e.start >= a && e.start < b), a, b) }) }
-  const week = summarize(L.filter(e => e.start >= dayAt(6)), dayAt(6), t);
-  const tabs = [['today', "Aujourd'hui"], ['24h', '24 h'], ['week', '7 jours'], ['growth', 'Croissance']];
+  for (let i = 0; i < 7; i++) { const a = dayAt(i), b = dayAt(i - 1); days.push({ a, s: summarize(within(L, a, b), a, b) }) }
+  const week = summarize(within(L, dayAt(6)), dayAt(6), t);
+  // moyennes : jours réellement écoulés (journée en cours au prorata, et pas avant la première entrée)
+  const nDays = Math.max(1, (t - Math.max(dayAt(6), L.at(-1)?.start ?? t)) / 864e5);
+  const tabs = [['today', "Aujourd'hui"], ['24h', '24 h'], ['week', '7 jours'], ['frises', 'Frises'], ['growth', 'Croissance']].filter(x => x[0] !== 'growth' || on('mesure'));
   const tab = tabs.some(x => x[0] === S.statTab) ? S.statTab : 'today';
   const head = `<div class="tabs">${tabs.map(([k, l]) => `<button class="${k === tab ? 'on' : ''}" data-act="stattab" data-tab="${k}">${l}</button>`).join('')}</div>`;
   const pane = tab === 'today' ? block(null, days[0].s)
-    : tab === '24h' ? block(null, summarize(L.filter(e => e.start >= t - 864e5), t - 864e5, t))
+    : tab === '24h' ? block(null, summarize(within(L, t - 864e5), t - 864e5, t))
     : tab === 'growth' ? growthHTML(L, true)
-    : weekHTML(week, days);
+    : tab === 'frises' ? frisesHTML(L)
+    : weekHTML(week, days, nDays);
   return head + `<div class="stats-pane">${pane}</div>`;
 }
 
@@ -712,7 +758,7 @@ function growthHTML(L, noTitle) {
   }
   const gain = P.length >= 2 ? (() => { const a = P.at(-2), b = P.at(-1), days = Math.max(1, (b.start - a.start) / 864e5); return `${b.poids - a.poids >= 0 ? '+' : ''}${Math.round((b.poids - a.poids) / days)} g/jour depuis la mesure précédente` })() : '';
   return `${noTitle ? '' : '<h2>Croissance</h2>'}<div class="card">
-    <div class="kpis">${kpi(lp ? fmtKg(lp.poids) : '—', 'poids')}${kpi(lt ? fmtN(lt.taille) + ' cm' : '—', 'taille')}${kpi(lh ? fmtN(lh.tete) + ' cm' : '—', 'tour de tête')}
+    <div class="kpis n4">${kpi(lp ? fmtKg(lp.poids) : '—', 'poids')}${kpi(lt ? fmtN(lt.taille) + ' cm' : '—', 'taille')}${kpi(lh ? fmtN(lh.tete) + ' cm' : '—', 'tour de tête')}
       ${kpi(M.length ? new Date(M.at(-1).start).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '—', 'dernière mesure')}</div>
     ${chart}${gain ? `<p class="sub">${gain}</p>` : ''}
     <button class="btn row-btn" data-act="mesure" style="margin-top:10px;width:100%">${ic('plus')}Ajouter une mesure</button>
@@ -731,11 +777,16 @@ function settingsHTML() {
       <label class="toggle"><span>Mode une main <small class="sub">(boutons en bas)</small></span><input type="checkbox" id="onehand" ${S.onehand ? 'checked' : ''}></label>
       <label>Votre prénom (enregistré avec chaque entrée)<input id="name" value="${esc(S.name)}" placeholder="ex. Papa"></label>
     </div>
+    <h2>Ce que j'utilise</h2>
+    <div class="card set">
+      ${Object.entries(USES).map(([k, l]) => `<label class="toggle"><span>${l}</span><input type="checkbox" data-use="${k}" ${on(k) ? 'checked' : ''}></label>`).join('')}
+      <p>Décoché : masqué partout sur ce téléphone. Rien n'est effacé, il suffit de recocher.</p>
+    </div>
     <h2>Repas</h2>
     <div class="card set">
       <div class="fld"><span>Temps entre repas, compté depuis</span><div class="seg" id="gapSeg">${[['fin', 'la fin du repas'], ['debut', 'le début du repas']]
         .map(([v, l]) => `<label><input type="radio" name="gapFrom" value="${v}" ${S.gapFrom === v ? 'checked' : ''}>${l}</label>`).join('')}</div></div>
-      <div class="fld"><span>Nouveau repas après une interruption de plus de</span><div class="seg" id="pauseSeg">${[[15, '15 min'], [20, '20 min'], [25, '25 min'], [30, '30 min'], [0, 'jamais']]
+      <div class="fld"><span>Nouveau repas après une interruption de plus de</span><div class="seg" id="pauseSeg">${[[15, '15 min'], [20, '20 min'], [25, '25 min'], [30, '30 min']]
         .map(([v, l]) => `<label><input type="radio" name="longPause" value="${v}" ${S.longPause === v ? 'checked' : ''}>${l}</label>`).join('')}</div></div>
     </div>
     <h2>Rappels</h2>
@@ -864,7 +915,10 @@ function tick() {
     }
   });
 }
-setInterval(() => { tick(); checkReminder(); if (isNight() !== (document.documentElement.dataset.theme === 'night')) applyTheme() }, 1000);
+let shownDay = dayStart(now());
+setInterval(() => {
+  if (dayStart(now()) !== shownDay) { shownDay = dayStart(now()); render() }   // minuit passé, écran allumé
+  tick(); checkReminder(); if (isNight() !== (document.documentElement.dataset.theme === 'night')) applyTheme() }, 1000);
 
 /* garder l'écran allumé pendant une tétée */
 let wl = null, wlBusy = Promise.resolve();
@@ -891,7 +945,11 @@ function dialog(html, onClose, setup) {
   // clavier du téléphone : touche « OK » au lieu de « Suivant » (qui passait au champ d'après sans enregistrer)
   f.querySelectorAll('input[type="number"], input[type="text"], input:not([type])').forEach(i => { i.enterKeyHint = 'done' });
   setup?.(f);
-  f.onsubmit = ev => { const v = ev.submitter?.value; if (v && v !== 'cancel') onClose(v, f) };
+  f.onsubmit = ev => {
+    const v = ev.submitter?.value;
+    if (v === 'ok' && ['start', 'end'].some(n => f[n + '_d'] && isFuture(readWhen(f, n)))) { ev.preventDefault(); return alert("Cette heure n'est pas encore passée.") }
+    if (v && v !== 'cancel') onClose(v, f);
+  };
   d.showModal();
   // pas de clavier à l'ouverture : le navigateur met le curseur dans le premier champ, on l'enlève
   if (document.activeElement?.matches?.('input, textarea, select')) document.activeElement.blur();
@@ -906,7 +964,7 @@ function bibDialog() {
   let ml = 0; const milk = lastMilk();
   dialog(`<h3>${ic('bottle')} Biberon</h3>
     <label class="mlv"><input id="mlv" type="number" min="1" max="2000" step="1" inputmode="numeric" placeholder="0" required><span>ml</span></label>
-    <input id="mlr" type="range" min="0" max="300" step="1" value="0">
+    <input id="mlr" type="range" min="0" max="300" step="10" value="0">
     <div class="seg">${['artificiel', 'maternel'].map(v => `<label class="milk-${v}"><input type="radio" name="milk" value="${v}" ${milk === v ? 'checked' : ''}>Lait ${v}</label>`).join('')}</div>
     <div class="fld"><span>Heure</span>${whenHTML('start', now())}</div>
     <menu><button class="btn" value="cancel" formnovalidate>Annuler</button><button class="btn primary" value="ok">Enregistrer</button></menu>`,
@@ -928,7 +986,7 @@ function bibDialog() {
 function tirageDialog() {
   const side = s => `<div class="pump"><b class="tag ${s}">${s}</b>
       <label class="mlv"><input id="p${s}" type="number" min="0" max="2000" step="1" inputmode="numeric" placeholder="0"><span>ml</span></label></div>
-    <input id="r${s}" class="rng" type="range" min="0" max="250" step="1" value="0">`;
+    <input id="r${s}" class="rng" type="range" min="0" max="250" step="10" value="0">`;
   dialog(`<h3>${ic('pump')} Tirage</h3>
     ${side('G')}${side('D')}
     <div class="sub" style="text-align:center">Total : <b id="pT">0</b> ml</div>
@@ -1049,7 +1107,7 @@ document.addEventListener('click', ev => {
   else if (a === 'tirage') tirageDialog();
   else if (a === 'sleep') sleepToggle();
   else if (a === 'vitd') vitdTap();
-  else if (a === 'legend') { legendOpen = !legendOpen; render() }
+  else if (a === 'legend') { legendOpen = !legendOpen; renderKeep() }
   else if (a === 'pickmeal') {
     const es = b.dataset.ids.split(',').map(id => events.get(id)).filter(Boolean);
     dialog(`<h3>${ic('pencil')} Modifier</h3>${es.map(e => `<button class="btn row-btn" value="${e.id}">${ic(e.type === 'sein' ? 'feed' : 'bottle')}${hm(e.start)} · ${describe(e).t}</button>`).join('')}
@@ -1065,6 +1123,8 @@ document.addEventListener('click', ev => {
   else if (a === 'invite') invite();
   else if (a === 'drivescript') driveScript(b.dataset.mode);
   else if (a === 'snooze') snooze(30);
+  else if (a === 'morehist') { histMax += 400; const m = $('#main'), y = m.scrollTop; render(); m.scrollTop = y }
+  else if (a === 'morefrises') { friseDays += 14; renderKeep() }
   else if (a === 'stattab') { S.statTab = b.dataset.tab; saveSettings(); render(true) }
   else if (a === 'copytopic') ensureTopic().then(t => navigator.clipboard.writeText(t)).then(() => toast('Nom du canal copié')).catch(() => prompt('Nom du canal :', S.ntfyTopic));
   else if (a === 'resync') { cloud?.unsub?.(); cloud = null; S.syncedFam = null; S.syncedAt = 0; saveSettings(); connectCloud(); toast('Resynchronisation complète en cours…') }
@@ -1085,6 +1145,7 @@ document.addEventListener('click', ev => {
 document.addEventListener('change', ev => {
   const t = ev.target;
   if (t.name === 'theme' && t.closest('#themeSeg')) { S.theme = t.value; S.force = null; saveSettings(); render(true) }
+  else if (t.dataset.use in USES) { S.hide = { ...S.hide, [t.dataset.use]: !t.checked }; saveSettings() }
   else if (t.id === 'onehand') { S.onehand = t.checked; saveSettings(); applyTheme() }
   else if (t.name === 'guard') { S.guard = t.value; armed = null; saveSettings(); render(true) }
   else if (t.name === 'delay') { S.delay = +t.value; saveSettings() }
@@ -1144,7 +1205,8 @@ async function driveScript(mode) {
   try {
     const txt = (await (await fetch('sauvegarde-drive.gs', { cache: 'no-cache' })).text())
       .replace("'__PROJET__'", JSON.stringify(S.fb.projectId)).replace("'__FAMILLE__'", JSON.stringify(S.fam))
-      .replace("'__NTFY__'", JSON.stringify(await ensureTopic())).replace("'__ECART__'", JSON.stringify(S.gapFrom));
+      .replace("'__NTFY__'", JSON.stringify(await ensureTopic())).replace("'__ECART__'", JSON.stringify(S.gapFrom))
+      .replace("'__PAUSE__'", JSON.stringify(String(S.longPause)));
     if (mode === 'share' && navigator.share) return await navigator.share({ title: 'Script de sauvegarde Tétée', text: txt });
     await navigator.clipboard.writeText(txt); alert('Script copié ! Collez-le dans un nouveau projet sur script.google.com.');
   } catch (err) { if (err?.name !== 'AbortError') alert('Impossible de copier le script : ' + (err?.message || err)) }
@@ -1190,11 +1252,12 @@ async function connectCloud() {
     catch { db = fs.getFirestore(app) }
     const col = fs.collection(db, 'families', S.fam, 'events');
     /* Économie de lectures (quota gratuit : 50 000/jour) : après la première synchro complète,
-       on n'écoute que les entrées modifiées depuis la dernière connue (moins 1 jour de marge). */
+       on n'écoute que les entrées modifiées depuis la dernière connue (moins 7 jours de marge : un téléphone resté
+       hors ligne envoie ses entrées avec leur date d'origine). */
     const full = S.syncedFam !== S.fam || !S.syncedAt;
     if (full) S.syncedAt = 0;
-    // fenêtre = dernière modification reçue du serveur (et non nos propres saisies), moins 1 jour de marge
-    const since = full ? 0 : S.syncedAt - 864e5;
+    // fenêtre = dernière modification reçue du serveur (et non nos propres saisies), moins 7 jours de marge
+    const since = full ? 0 : S.syncedAt - 7 * 864e5;
     const q = since > 0 ? fs.query(col, fs.where('u', '>=', since)) : col;
     const ref = id => fs.doc(col, id), plain = x => JSON.parse(JSON.stringify(x));
     const me = { fam: S.fam, write: (e, quiet) => fs.setDoc(ref(e.id), plain(e)).catch(async err => {

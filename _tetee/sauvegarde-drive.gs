@@ -25,7 +25,7 @@ const NTFY = '__NTFY__';
 const RAPPELS_ACTIFS = false;      // rappels ntfy prêts mais désactivés pour le moment (mettre true pour les activer)
 const FUSEAU = 'Europe/Paris';     // heures de la nuit, heure affichée et sauvegarde de 3 h, quel que soit le réglage du projet
 const ECART = '__ECART__';         // temps entre repas compté depuis : 'fin' ou 'debut' du repas précédent (réglage de l'appli)
-const PAUSE_LONGUE = 25;           // min : en dessous, même repas (tétées/biberons rapprochés) ; au-dessus, nouveau repas (comme l'appli)
+const PAUSE_LONGUE = +'__PAUSE__' || 25;           // min : en dessous, même repas (tétées/biberons rapprochés) ; au-dessus, nouveau repas (comme l'appli)
 
 const DOSSIER = 'Tétée – sauvegardes';
 const GARDER = { Quotidien: 7, Hebdomadaire: 8, Mensuel: 24 };
