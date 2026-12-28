@@ -958,9 +958,16 @@ function lastMilk() {
   const b = list().filter(e => e.type === 'biberon').reduce((m, e) => !m || e.start > m.start ? e : m, null);
   return b ? (b.milk === 'maternel' ? 'maternel' : 'artificiel') : S.milk;
 }
+/** 3 quantités proposées : la moyenne des 5 derniers biberons (au 5 ml près), un peu moins, un peu plus. */
+function quickMl() {
+  const b = list().filter(e => e.type === 'biberon' && e.ml > 0).slice(0, 5); if (!b.length) return [];
+  const m = Math.max(5, Math.round(b.reduce((t, e) => t + e.ml, 0) / b.length / 5) * 5), st = m < 30 ? 5 : m < 100 ? 10 : 20;
+  return [m - st, m, m + st].filter(v => v > 0);
+}
 function bibDialog() {
-  let ml = 0; const milk = lastMilk();
+  let ml = 0; const milk = lastMilk(), quick = quickMl();
   dialog(`<h3>${ic('bottle')} Biberon</h3>
+    ${quick.length ? `<div class="qml">${quick.map(v => `<button type="button" class="btn" data-ml="${v}">${v} ml</button>`).join('')}</div>` : ''}
     <label class="mlv"><input id="mlv" type="number" min="1" max="2000" step="1" inputmode="numeric" placeholder="0" required><span>ml</span></label>
     <input id="mlr" type="range" min="0" max="300" step="5" value="0">
     <div class="seg">${['artificiel', 'maternel'].map(v => `<label class="milk-${v}"><input type="radio" name="milk" value="${v}" ${milk === v ? 'checked' : ''}>Lait ${v}</label>`).join('')}</div>
@@ -974,6 +981,8 @@ function bibDialog() {
     },
     f => {
       const inp = f.querySelector('#mlv'), rng = f.querySelector('#mlr');
+      // un tap = enregistré (avec le lait et l'heure affichés) ; le bandeau « Annuler » rattrape une erreur
+      f.querySelectorAll('[data-ml]').forEach(b => b.addEventListener('click', () => { inp.value = b.dataset.ml; f.requestSubmit(f.querySelector('menu [value="ok"]')) }));
       inp.addEventListener('input', () => { ml = Math.max(0, Math.round(+inp.value || 0)); rng.value = Math.min(300, ml) });
       rng.addEventListener('input', () => { ml = +rng.value; inp.value = ml || '' });
     });
