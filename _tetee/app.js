@@ -964,7 +964,7 @@ function bibDialog() {
   let ml = 0; const milk = lastMilk();
   dialog(`<h3>${ic('bottle')} Biberon</h3>
     <label class="mlv"><input id="mlv" type="number" min="1" max="2000" step="1" inputmode="numeric" placeholder="0" required><span>ml</span></label>
-    <input id="mlr" type="range" min="0" max="300" step="10" value="0">
+    <input id="mlr" type="range" min="0" max="300" step="5" value="0">
     <div class="seg">${['artificiel', 'maternel'].map(v => `<label class="milk-${v}"><input type="radio" name="milk" value="${v}" ${milk === v ? 'checked' : ''}>Lait ${v}</label>`).join('')}</div>
     <div class="fld"><span>Heure</span>${whenHTML('start', now())}</div>
     <menu><button class="btn" value="cancel" formnovalidate>Annuler</button><button class="btn primary" value="ok">Enregistrer</button></menu>`,
@@ -986,7 +986,7 @@ function bibDialog() {
 function tirageDialog() {
   const side = s => `<div class="pump"><b class="tag ${s}">${s}</b>
       <label class="mlv"><input id="p${s}" type="number" min="0" max="2000" step="1" inputmode="numeric" placeholder="0"><span>ml</span></label></div>
-    <input id="r${s}" class="rng" type="range" min="0" max="250" step="10" value="0">`;
+    <input id="r${s}" class="rng" type="range" min="0" max="250" step="5" value="0">`;
   dialog(`<h3>${ic('pump')} Tirage</h3>
     ${side('G')}${side('D')}
     <div class="sub" style="text-align:center">Total : <b id="pT">0</b> ml</div>
