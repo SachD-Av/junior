@@ -35,9 +35,13 @@ function whenHTML(name, t, optional = false) {
 function readWhen(f, name) {
   const v = f[name]?.value; if (!v) return null;
   const [h, m] = v.split(':').map(Number), d = new Date(dayStart(now()));
-  d.setDate(d.getDate() + (+f[name + '_d'].value || 0)); d.setHours(h, m, 0, 0);
+  const off = +f[name + '_d'].value || 0;
+  d.setDate(d.getDate() + off); d.setHours(h, m, 0, 0);
+  // « 23:50, aujourd'hui » noté à 0:10 : c'était hier soir
+  if (!off && isFuture(d.getTime())) { const y = new Date(d); y.setDate(y.getDate() - 1); if (now() - y < 12 * 36e5) return y.getTime() }
   return d.getTime();
 }
+const isFuture = t => t != null && t > now() + 5 * 6e4;
 const buzz = () => navigator.vibrate?.(25);
 const SIDE = { G: 'Gauche', D: 'Droit' };    // libellés des boutons (sein gauche / sein droit)
 const SEIN = { G: 'gauche', D: 'droit' };     // « sein gauche / sein droit »
@@ -134,7 +138,7 @@ function cleanSettings() {
   one('theme', inL(['auto', 'day', 'night']), 'auto'); one('onehand', isB, true);
   S.name = typeof S.name === 'string' ? S.name.slice(0, 40) : '';
   one('milk', inL(['artificiel', 'maternel']), 'artificiel'); one('guard', inL(['undo', 'double', 'confirm', 'none']), 'undo');
-  one('delay', inL([3, 5, 10, 15]), 10); one('morning', inL([6, 7, 8, 9, 10]), 8); one('minFeed', inL([0, 5, 30, 60]), 5); one('longPause', inL([0, 10, 15, 20, 25, 30]), 25); one('histMode', inL(['entete', 'simple']), 'entete'); one('gapFrom', inL(['fin', 'debut']), 'fin');
+  one('delay', inL([3, 5, 10, 15]), 10); one('morning', inL([6, 7, 8, 9, 10]), 8); one('minFeed', inL([0, 5, 30, 60]), 5); one('longPause', inL([10, 15, 20, 25, 30]), 25); one('histMode', inL(['entete', 'simple']), 'entete'); one('gapFrom', inL(['fin', 'debut']), 'fin');
   one('remind', isB, false); one('remindEvery', v => Number.isInteger(v) && v >= 30 && v <= 720, 180); one('remindNight', isB, true);
   one('remindSnooze', v => v === null || isN(v), null); one('remindU', isN, 0); one('remindNotified', v => v === null || typeof v === 'string', null);
   one('ntfy', isB, false); one('ntfyTopic', v => v === null || /^tetee-[0-9a-f]{24}$/.test(v), null);
@@ -160,6 +164,8 @@ const seen = () => { const off = Object.keys(USES).filter(k => !on(k)); return l
 const active = () => list().find(e => e.type === 'sein' && !e.end);
 const sleeping = () => list().find(e => e.type === 'sommeil' && e.end == null);
 const sleepMs = (e, a = -Infinity, b = Infinity, t = now()) => Math.max(0, Math.min(e.end ?? t, b) - Math.max(e.start, a));
+/* Entrées de la période [a, b[ ; un dodo compte dès qu'il la chevauche (nuit commencée la veille), summarize le coupe aux bornes */
+const within = (L, a, b = Infinity) => L.filter(e => e.type === 'sommeil' ? (e.end ?? now()) > a && e.start < b : e.start >= a && e.start < b);
 const openSeg = e => e.segs.find(s => !s.b);
 const sideMs = (e, side, t = now()) => e.segs.filter(s => !side || s.s === side).reduce((m, s) => m + ((s.b ?? t) - s.a), 0);
 /* Heure retenue d'un repas : son début, sauf si la tétée contient une longue pause
@@ -286,6 +292,8 @@ function confirmDialog(ask, fn) {
 /* Deux tétées ouvertes en même temps (démarrées sur les 2 téléphones avant la synchro,
    ou téléphone hors ligne) : on garde la plus récente et on ferme les autres à son début. */
 function fixOpenFeeds() {
+  const zz = list().filter(e => e.type === 'sommeil' && e.end == null);   // même règle pour deux dodos en cours
+  for (const e of zz.slice(1)) { e.end = Math.max(e.start, Math.min(zz[0].start, now())); put(e) }
   const open = list().filter(e => e.type === 'sein' && !e.end);
   for (const e of open.slice(1)) {
     const cut = Math.min(open[0].start, now()), o = openSeg(e);
@@ -468,7 +476,7 @@ function homeHTML() {
   }
   const L = seen(), rp = repasList(L).at(-1), meal = rp?.first, lastSein = L.find(x => x.type === 'sein' && x.end);
   const lastSide = lastSein?.segs.at(-1)?.s, lastCouche = L.find(x => x.type === 'couche'), lastBib = L.find(x => x.type === 'biberon'), zz = on('sommeil') && sleeping();
-  const t0 = dayStart(now()), today = summarize(L.filter(x => x.start >= t0));
+  const t0 = dayStart(now()), today = summarize(within(L, t0), t0);
   let sub = '—';
   if (rp) {   // sous le grand chiffre : juste les heures du repas (le détail est dans les petites cases)
     const nb = t => `<span style="white-space:nowrap">${t}</span>`;
@@ -582,6 +590,7 @@ function describe(e) {
   return { ic: ic(k.ic), t: `Couche ${k.l.toLowerCase()}`, d: k.sub };
 }
 
+let histMax = 400;   // « Jours plus anciens » en ajoute
 function historyHTML() {
   const L = seen();
   let html = `<div class="adds">
@@ -601,7 +610,7 @@ function historyHTML() {
       <span class="tm">${time}<small>${gap || ''}</small></span></button>`;
   const pick = list => list.length === 1 ? `data-act="edit" data-id="${list[0].id}"` : `data-act="pickmeal" data-ids="${list.map(e => e.id).join(',')}"`;
   let day = null;
-  for (const it of items.slice(0, 400)) {
+  for (const it of items.slice(0, histMax)) {
     const dn = dayName(it.t);
     if (dn !== day) { day = dn; html += `<div class="day">${dn}</div>` }
     if (it.e) {                                       // couche, tirage, sommeil, mesure, vitamine D, tétée en cours
@@ -631,6 +640,7 @@ function historyHTML() {
     lines.sort((x, y) => y.t - x.t);
     html += `<div class="meal simple">${lines.map((l, i) => l.html(i === lines.length - 1 ? gap : '')).join('')}</div>`;
   }
+  if (items.length > histMax) html += '<button class="link" data-act="morehist">Jours plus anciens</button>';
   return html;
 }
 
@@ -684,11 +694,11 @@ function block(title, s, perDay = 1, compact = false) {
   </div>`;
 }
 /* 7 jours : 6 tuiles (moyennes par jour) et un petit tableau jour par jour, mêmes colonnes */
-function weekHTML(w, days) {
+function weekHTML(w, days, n) {
   const ml = v => v ? `${Math.round(v)} ml` : '—';
   const tiles = [
-    kpi(fmtN(Math.round(w.meals / 7 * 10) / 10), 'repas / jour'), kpi(w.gap ? dur(w.gap) : '—', 'entre 2 repas'), kpi(dur(w.tSein / 7), 'au sein / jour'),
-    kpi(ml(w.ml / 7), 'biberon / jour'), on('tirage') && kpi(ml((w.tirG + w.tirD) / 7), 'tiré / jour'), on('couche') && kpi(fmtN(Math.round(w.couches / 7 * 10) / 10), 'couches / jour')];
+    kpi(fmtN(Math.round(w.meals / n * 10) / 10), 'repas / jour'), kpi(w.gap ? dur(w.gap) : '—', 'entre 2 repas'), kpi(dur(w.tSein / n), 'au sein / jour'),
+    kpi(ml(w.ml / n), 'biberon / jour'), on('tirage') && kpi(ml((w.tirG + w.tirD) / n), 'tiré / jour'), on('couche') && kpi(fmtN(Math.round(w.couches / n * 10) / 10), 'couches / jour')];
   const rows = days.map(d => `<tr><th>${new Date(d.a).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric' })}</th>
     ${[d.s.meals || '—', d.s.tSein ? dur(d.s.tSein) : '—', ml(d.s.ml), ...(on('tirage') ? [ml(d.s.tirG + d.s.tirD)] : [])].map(v => `<td${v === '—' ? ' class="none"' : ''}>${v}</td>`).join('')}</tr>`).join('');
   const split = splitGD(w);
@@ -712,16 +722,18 @@ function statsHTML() {
   const L = seen(), t = now(), t0 = dayStart(t);
   const days = [];
   const dayAt = i => { const d = new Date(t0); d.setDate(d.getDate() - i); return d.getTime() };   // jours réels, même au changement d'heure
-  for (let i = 0; i < 7; i++) { const a = dayAt(i), b = dayAt(i - 1); days.push({ a, s: summarize(L.filter(e => e.start >= a && e.start < b), a, b) }) }
-  const week = summarize(L.filter(e => e.start >= dayAt(6)), dayAt(6), t);
+  for (let i = 0; i < 7; i++) { const a = dayAt(i), b = dayAt(i - 1); days.push({ a, s: summarize(within(L, a, b), a, b) }) }
+  const week = summarize(within(L, dayAt(6)), dayAt(6), t);
+  // moyennes : jours réellement écoulés (journée en cours au prorata, et pas avant la première entrée)
+  const nDays = Math.max(1, (t - Math.max(dayAt(6), L.at(-1)?.start ?? t)) / 864e5);
   const tabs = [['today', "Aujourd'hui"], ['24h', '24 h'], ['week', '7 jours'], ['frises', 'Frises'], ['growth', 'Croissance']].filter(x => x[0] !== 'growth' || on('mesure'));
   const tab = tabs.some(x => x[0] === S.statTab) ? S.statTab : 'today';
   const head = `<div class="tabs">${tabs.map(([k, l]) => `<button class="${k === tab ? 'on' : ''}" data-act="stattab" data-tab="${k}">${l}</button>`).join('')}</div>`;
   const pane = tab === 'today' ? block(null, days[0].s)
-    : tab === '24h' ? block(null, summarize(L.filter(e => e.start >= t - 864e5), t - 864e5, t))
+    : tab === '24h' ? block(null, summarize(within(L, t - 864e5), t - 864e5, t))
     : tab === 'growth' ? growthHTML(L, true)
     : tab === 'frises' ? frisesHTML(L)
-    : weekHTML(week, days);
+    : weekHTML(week, days, nDays);
   return head + `<div class="stats-pane">${pane}</div>`;
 }
 
@@ -774,7 +786,7 @@ function settingsHTML() {
     <div class="card set">
       <div class="fld"><span>Temps entre repas, compté depuis</span><div class="seg" id="gapSeg">${[['fin', 'la fin du repas'], ['debut', 'le début du repas']]
         .map(([v, l]) => `<label><input type="radio" name="gapFrom" value="${v}" ${S.gapFrom === v ? 'checked' : ''}>${l}</label>`).join('')}</div></div>
-      <div class="fld"><span>Nouveau repas après une interruption de plus de</span><div class="seg" id="pauseSeg">${[[15, '15 min'], [20, '20 min'], [25, '25 min'], [30, '30 min'], [0, 'jamais']]
+      <div class="fld"><span>Nouveau repas après une interruption de plus de</span><div class="seg" id="pauseSeg">${[[15, '15 min'], [20, '20 min'], [25, '25 min'], [30, '30 min']]
         .map(([v, l]) => `<label><input type="radio" name="longPause" value="${v}" ${S.longPause === v ? 'checked' : ''}>${l}</label>`).join('')}</div></div>
     </div>
     <h2>Rappels</h2>
@@ -903,7 +915,10 @@ function tick() {
     }
   });
 }
-setInterval(() => { tick(); checkReminder(); if (isNight() !== (document.documentElement.dataset.theme === 'night')) applyTheme() }, 1000);
+let shownDay = dayStart(now());
+setInterval(() => {
+  if (dayStart(now()) !== shownDay) { shownDay = dayStart(now()); render() }   // minuit passé, écran allumé
+  tick(); checkReminder(); if (isNight() !== (document.documentElement.dataset.theme === 'night')) applyTheme() }, 1000);
 
 /* garder l'écran allumé pendant une tétée */
 let wl = null, wlBusy = Promise.resolve();
@@ -930,7 +945,11 @@ function dialog(html, onClose, setup) {
   // clavier du téléphone : touche « OK » au lieu de « Suivant » (qui passait au champ d'après sans enregistrer)
   f.querySelectorAll('input[type="number"], input[type="text"], input:not([type])').forEach(i => { i.enterKeyHint = 'done' });
   setup?.(f);
-  f.onsubmit = ev => { const v = ev.submitter?.value; if (v && v !== 'cancel') onClose(v, f) };
+  f.onsubmit = ev => {
+    const v = ev.submitter?.value;
+    if (v === 'ok' && ['start', 'end'].some(n => f[n + '_d'] && isFuture(readWhen(f, n)))) { ev.preventDefault(); return alert("Cette heure n'est pas encore passée.") }
+    if (v && v !== 'cancel') onClose(v, f);
+  };
   d.showModal();
   // pas de clavier à l'ouverture : le navigateur met le curseur dans le premier champ, on l'enlève
   if (document.activeElement?.matches?.('input, textarea, select')) document.activeElement.blur();
@@ -945,7 +964,7 @@ function bibDialog() {
   let ml = 0; const milk = lastMilk();
   dialog(`<h3>${ic('bottle')} Biberon</h3>
     <label class="mlv"><input id="mlv" type="number" min="1" max="2000" step="1" inputmode="numeric" placeholder="0" required><span>ml</span></label>
-    <input id="mlr" type="range" min="0" max="300" step="1" value="0">
+    <input id="mlr" type="range" min="0" max="300" step="10" value="0">
     <div class="seg">${['artificiel', 'maternel'].map(v => `<label class="milk-${v}"><input type="radio" name="milk" value="${v}" ${milk === v ? 'checked' : ''}>Lait ${v}</label>`).join('')}</div>
     <div class="fld"><span>Heure</span>${whenHTML('start', now())}</div>
     <menu><button class="btn" value="cancel" formnovalidate>Annuler</button><button class="btn primary" value="ok">Enregistrer</button></menu>`,
@@ -967,7 +986,7 @@ function bibDialog() {
 function tirageDialog() {
   const side = s => `<div class="pump"><b class="tag ${s}">${s}</b>
       <label class="mlv"><input id="p${s}" type="number" min="0" max="2000" step="1" inputmode="numeric" placeholder="0"><span>ml</span></label></div>
-    <input id="r${s}" class="rng" type="range" min="0" max="250" step="1" value="0">`;
+    <input id="r${s}" class="rng" type="range" min="0" max="250" step="10" value="0">`;
   dialog(`<h3>${ic('pump')} Tirage</h3>
     ${side('G')}${side('D')}
     <div class="sub" style="text-align:center">Total : <b id="pT">0</b> ml</div>
@@ -1104,6 +1123,7 @@ document.addEventListener('click', ev => {
   else if (a === 'invite') invite();
   else if (a === 'drivescript') driveScript(b.dataset.mode);
   else if (a === 'snooze') snooze(30);
+  else if (a === 'morehist') { histMax += 400; const m = $('#main'), y = m.scrollTop; render(); m.scrollTop = y }
   else if (a === 'morefrises') { friseDays += 14; renderKeep() }
   else if (a === 'stattab') { S.statTab = b.dataset.tab; saveSettings(); render(true) }
   else if (a === 'copytopic') ensureTopic().then(t => navigator.clipboard.writeText(t)).then(() => toast('Nom du canal copié')).catch(() => prompt('Nom du canal :', S.ntfyTopic));
@@ -1185,7 +1205,8 @@ async function driveScript(mode) {
   try {
     const txt = (await (await fetch('sauvegarde-drive.gs', { cache: 'no-cache' })).text())
       .replace("'__PROJET__'", JSON.stringify(S.fb.projectId)).replace("'__FAMILLE__'", JSON.stringify(S.fam))
-      .replace("'__NTFY__'", JSON.stringify(await ensureTopic())).replace("'__ECART__'", JSON.stringify(S.gapFrom));
+      .replace("'__NTFY__'", JSON.stringify(await ensureTopic())).replace("'__ECART__'", JSON.stringify(S.gapFrom))
+      .replace("'__PAUSE__'", JSON.stringify(String(S.longPause)));
     if (mode === 'share' && navigator.share) return await navigator.share({ title: 'Script de sauvegarde Tétée', text: txt });
     await navigator.clipboard.writeText(txt); alert('Script copié ! Collez-le dans un nouveau projet sur script.google.com.');
   } catch (err) { if (err?.name !== 'AbortError') alert('Impossible de copier le script : ' + (err?.message || err)) }
@@ -1231,11 +1252,12 @@ async function connectCloud() {
     catch { db = fs.getFirestore(app) }
     const col = fs.collection(db, 'families', S.fam, 'events');
     /* Économie de lectures (quota gratuit : 50 000/jour) : après la première synchro complète,
-       on n'écoute que les entrées modifiées depuis la dernière connue (moins 1 jour de marge). */
+       on n'écoute que les entrées modifiées depuis la dernière connue (moins 7 jours de marge : un téléphone resté
+       hors ligne envoie ses entrées avec leur date d'origine). */
     const full = S.syncedFam !== S.fam || !S.syncedAt;
     if (full) S.syncedAt = 0;
-    // fenêtre = dernière modification reçue du serveur (et non nos propres saisies), moins 1 jour de marge
-    const since = full ? 0 : S.syncedAt - 864e5;
+    // fenêtre = dernière modification reçue du serveur (et non nos propres saisies), moins 7 jours de marge
+    const since = full ? 0 : S.syncedAt - 7 * 864e5;
     const q = since > 0 ? fs.query(col, fs.where('u', '>=', since)) : col;
     const ref = id => fs.doc(col, id), plain = x => JSON.parse(JSON.stringify(x));
     const me = { fam: S.fam, write: (e, quiet) => fs.setDoc(ref(e.id), plain(e)).catch(async err => {
